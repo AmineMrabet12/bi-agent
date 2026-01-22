@@ -19,6 +19,7 @@ xlrd==2.0.1
 sqlalchemy==2.0.23
 pymysql==1.1.0
 psycopg2-binary==2.9.9
+pyodbc==5.0.1
 
 # OpenAI API
 openai>=1.12.0

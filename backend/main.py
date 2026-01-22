@@ -105,29 +105,88 @@ async def analyze_data(request: Dict[str, Any]):
     """Analyze data and propose cleaning operations"""
     try:
         session_id = request.get("session_id")
+        table_name = request.get("table_name")  # For multi-table sessions
+        
         if not session_id or session_id not in data_storage:
             raise HTTPException(status_code=404, detail="Session not found")
         
+        session_data = data_storage[session_id]
+        is_multi_table = session_data.get("is_multi_table", False)
+        
+        # Handle multi-table sessions
+        if is_multi_table:
+            if not table_name:
+                raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+            
+            # Check if it's a joined table
+            if table_name == "joined_table":
+                joined_table_data = session_data.get("joined_table")
+                if not joined_table_data:
+                    raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
+                df_data = joined_table_data["dataframe"]
+            else:
+                tables_storage = session_data.get("tables", {})
+                table_id = f"{session_id}_{table_name}"
+                
+                if table_id not in tables_storage:
+                    raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found in session")
+                
+                table_data = tables_storage[table_id]
+                df_data = table_data["dataframe"]
+        else:
+            # Single table session
+            df_data = session_data["dataframe"]
+        
         # Reconstruct dataframe
-        df_data = data_storage[session_id]["dataframe"]
-        df = pd.DataFrame(df_data)
+        try:
+            df = pd.DataFrame(df_data)
+        except Exception as e:
+            print(f"ERROR: Failed to reconstruct DataFrame: {str(e)}")
+            print(f"DEBUG: df_data type: {type(df_data)}, length: {len(df_data) if isinstance(df_data, list) else 'N/A'}")
+            raise HTTPException(status_code=500, detail=f"Error reconstructing DataFrame: {str(e)}")
+        
+        if df.empty:
+            raise HTTPException(status_code=400, detail="DataFrame is empty")
+        
+        print(f"DEBUG: DataFrame shape: {df.shape}, columns: {list(df.columns)[:10]}")
         
         # Get summary
-        summary = data_processor.get_data_summary(df)
+        try:
+            summary = data_processor.get_data_summary(df)
+        except Exception as e:
+            print(f"ERROR: Failed to get data summary: {str(e)}")
+            import traceback
+            print(traceback.format_exc())
+            raise HTTPException(status_code=500, detail=f"Error getting data summary: {str(e)}")
+        
         sample_data = df.head(5).to_string()
         
         # Analyze with BI Agent
-        analysis = bi_agent.analyze_data(summary, sample_data)
+        try:
+            analysis = bi_agent.analyze_data(summary, sample_data)
+        except Exception as e:
+            print(f"ERROR: BI Agent analysis failed: {str(e)}")
+            import traceback
+            print(traceback.format_exc())
+            raise HTTPException(status_code=500, detail=f"Error in BI Agent analysis: {str(e)}")
         
-        # Store proposal
-        cleaning_proposals[session_id] = analysis
+        # Store proposal with table identifier
+        proposal_key = f"{session_id}_{table_name}" if is_multi_table else session_id
+        cleaning_proposals[proposal_key] = analysis
         
         return {
             "session_id": session_id,
+            "table_name": table_name if is_multi_table else None,
             "proposal": analysis
         }
     
+    except HTTPException:
+        raise
     except Exception as e:
+        import traceback
+        error_trace = traceback.format_exc()
+        print(f"ERROR in analyze_data endpoint: {str(e)}")
+        print(f"Traceback: {error_trace}")
         raise HTTPException(status_code=500, detail=f"Error analyzing data: {str(e)}")
 
 @app.post("/api/apply-cleaning")
@@ -135,20 +194,48 @@ async def apply_cleaning(request: Dict[str, Any]):
     """Apply cleaning operations to data"""
     try:
         session_id = request.get("session_id")
+        table_name = request.get("table_name")  # For multi-table sessions
         operations = request.get("operations", [])
         
         if not session_id or session_id not in data_storage:
             raise HTTPException(status_code=404, detail="Session not found")
         
+        session_data = data_storage[session_id]
+        is_multi_table = session_data.get("is_multi_table", False)
+        
+        # Handle multi-table sessions
+        if is_multi_table:
+            if not table_name:
+                raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+            
+            # Check if it's a joined table
+            if table_name == "joined_table":
+                joined_table_data = session_data.get("joined_table")
+                if not joined_table_data:
+                    raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
+                df_data = joined_table_data["dataframe"]
+            else:
+                tables_storage = session_data.get("tables", {})
+                table_id = f"{session_id}_{table_name}"
+                
+                if table_id not in tables_storage:
+                    raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found in session")
+                
+                table_data = tables_storage[table_id]
+                df_data = table_data["dataframe"]
+        else:
+            # Single table session
+            df_data = session_data["dataframe"]
+        
         # Reconstruct dataframe
-        df_data = data_storage[session_id]["dataframe"]
         df = pd.DataFrame(df_data)
         
         # Apply cleaning operations
         cleaned_df = data_processor.apply_cleaning_operations(df, operations)
         
-        # Store cleaned data
-        cleaned_data_storage[session_id] = {
+        # Store cleaned data with table identifier
+        cleaned_key = f"{session_id}_{table_name}" if is_multi_table else session_id
+        cleaned_data_storage[cleaned_key] = {
             "dataframe": cleaned_df.to_dict(orient="records"),
             "columns": list(cleaned_df.columns),
             "shape": tuple(int(x) for x in cleaned_df.shape)  # Convert to Python ints
@@ -159,6 +246,7 @@ async def apply_cleaning(request: Dict[str, Any]):
         
         return {
             "session_id": session_id,
+            "table_name": table_name if is_multi_table else None,
             "summary": cleaned_summary,
             "shape": tuple(int(x) for x in cleaned_df.shape),  # Convert to Python ints
             "columns": list(cleaned_df.columns)
@@ -172,19 +260,61 @@ async def generate_dashboard(request: Dict[str, Any]):
     """Generate dashboard from cleaned data"""
     try:
         session_id = request.get("session_id")
+        table_name = request.get("table_name")  # For multi-table sessions
         
         if not session_id:
             raise HTTPException(status_code=400, detail="Session ID is required")
         
+        # Check if this is a multi-table session
+        session_data = data_storage.get(session_id, {})
+        is_multi_table = session_data.get("is_multi_table", False)
+        
+        if is_multi_table:
+            if not table_name:
+                raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+            cleaned_key = f"{session_id}_{table_name}"
+        else:
+            cleaned_key = session_id
+        
         # Check if we have cleaned data, if not, try to use original data as fallback
-        if session_id not in cleaned_data_storage:
+        if cleaned_key not in cleaned_data_storage:
             # Check if we have original data but not cleaned data
-            if session_id in data_storage:
+            if is_multi_table:
+                # Check if it's a joined table
+                if table_name == "joined_table":
+                    joined_table_data = session_data.get("joined_table")
+                    if joined_table_data:
+                        df_data = joined_table_data["dataframe"]
+                        df = pd.DataFrame(df_data)
+                        # Store it as cleaned data for consistency
+                        cleaned_data_storage[cleaned_key] = {
+                            "dataframe": df.to_dict(orient="records"),
+                            "columns": list(df.columns),
+                            "shape": tuple(int(x) for x in df.shape)
+                        }
+                    else:
+                        raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
+                else:
+                    tables_storage = session_data.get("tables", {})
+                    table_id = f"{session_id}_{table_name}"
+                    if table_id in tables_storage:
+                        table_data = tables_storage[table_id]
+                        df_data = table_data["dataframe"]
+                        df = pd.DataFrame(df_data)
+                        # Store it as cleaned data for consistency
+                        cleaned_data_storage[cleaned_key] = {
+                            "dataframe": df.to_dict(orient="records"),
+                            "columns": list(df.columns),
+                            "shape": tuple(int(x) for x in df.shape)
+                        }
+                    else:
+                        raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found")
+            elif session_id in data_storage:
                 # Use original data as fallback (user might have skipped cleaning)
                 df_data = data_storage[session_id]["dataframe"]
                 df = pd.DataFrame(df_data)
                 # Store it as cleaned data for consistency
-                cleaned_data_storage[session_id] = {
+                cleaned_data_storage[cleaned_key] = {
                     "dataframe": df.to_dict(orient="records"),
                     "columns": list(df.columns),
                     "shape": tuple(int(x) for x in df.shape)
@@ -196,7 +326,7 @@ async def generate_dashboard(request: Dict[str, Any]):
                 )
         else:
             # Reconstruct cleaned dataframe
-            df_data = cleaned_data_storage[session_id]["dataframe"]
+            df_data = cleaned_data_storage[cleaned_key]["dataframe"]
             df = pd.DataFrame(df_data)
         
         # Get cleaned summary
@@ -234,8 +364,8 @@ async def generate_dashboard(request: Dict[str, Any]):
             # If insights generation fails, continue with empty insights
             insights = [f"Note: Could not generate insights: {str(e)}"]
         
-        # Store dashboard
-        dashboard_id = f"{session_id}_dashboard"
+        # Store dashboard with table identifier
+        dashboard_id = f"{cleaned_key}_dashboard"
         dashboards[dashboard_id] = {
             "dashboard": dashboard,
             "insights": insights,
@@ -257,6 +387,8 @@ async def generate_dashboard(request: Dict[str, Any]):
         
         return {
             "dashboard_id": dashboard_id,
+            "session_id": session_id,
+            "table_name": table_name if is_multi_table else None,
             "charts": cleaned_charts,
             "insights": insights if isinstance(insights, list) else [str(insights)],
             "code": str(dashboard.get("code", ""))
@@ -272,35 +404,109 @@ async def generate_dashboard(request: Dict[str, Any]):
             detail=f"Error generating dashboard: {str(e)}\n\nTraceback:\n{error_trace[:500]}"
         )
 
-@app.post("/api/upload-sql")
-async def upload_sql(request: Dict[str, Any]):
-    """Upload data from SQL query"""
+@app.post("/api/test-sql-connection")
+async def test_sql_connection(request: Dict[str, Any]):
+    """Test SQL database connection"""
     try:
-        query = request.get("query")
         connection_string = request.get("connection_string")
+        db_type = request.get("db_type", "postgresql")
+        if not connection_string:
+            raise HTTPException(status_code=400, detail="connection_string is required")
         
-        if not query or not connection_string:
-            raise HTTPException(status_code=400, detail="Query and connection_string are required")
+        is_connected, error_message = data_processor.test_connection(connection_string, db_type)
+        if is_connected:
+            return {"connected": True, "error": None}
+        else:
+            return {"connected": False, "error": error_message}
+    except Exception as e:
+        return {"connected": False, "error": f"Unexpected error: {str(e)}"}
+
+@app.post("/api/list-databases")
+async def list_databases(request: Dict[str, Any]):
+    """List available databases"""
+    try:
+        connection_string = request.get("connection_string")
+        db_type = request.get("db_type", "postgresql")
         
-        # Load data from SQL
-        df = data_processor.load_sql(query, connection_string)
+        if not connection_string:
+            raise HTTPException(status_code=400, detail="connection_string is required")
         
-        # Generate session ID
-        import uuid
-        session_id = str(uuid.uuid4())
+        databases = data_processor.list_databases(connection_string, db_type)
+        return {"databases": databases}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing databases: {str(e)}")
+
+@app.post("/api/list-tables")
+async def list_tables(request: Dict[str, Any]):
+    """List tables in a database"""
+    try:
+        connection_string = request.get("connection_string")
+        database = request.get("database")
+        db_type = request.get("db_type", "postgresql")
         
-        # Store data
-        data_storage[session_id] = {
-            "dataframe": df.to_dict(orient="records"),
-            "columns": list(df.columns),
-            "shape": tuple(int(x) for x in df.shape)
+        if not connection_string or not database:
+            raise HTTPException(status_code=400, detail="connection_string and database are required")
+        
+        tables = data_processor.list_tables(connection_string, database, db_type)
+        return {"tables": tables}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error listing tables: {str(e)}")
+
+@app.post("/api/get-table-schema")
+async def get_table_schema(request: Dict[str, Any]):
+    """Get schema (columns and types) for a table"""
+    try:
+        connection_string = request.get("connection_string")
+        database = request.get("database")
+        table_name = request.get("table_name")
+        db_type = request.get("db_type", "postgresql")
+        
+        if not connection_string or not database or not table_name:
+            raise HTTPException(status_code=400, detail="connection_string, database, and table_name are required")
+        
+        schema = data_processor.get_table_schema(connection_string, database, table_name, db_type)
+        return {"schema": schema}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error getting table schema: {str(e)}")
+
+@app.post("/api/join-tables")
+async def join_tables(request: Dict[str, Any]):
+    """Join multiple tables and store the result"""
+    try:
+        session_id = request.get("session_id")
+        join_config = request.get("join_config")  # List of join operations
+        
+        if not session_id or session_id not in data_storage:
+            raise HTTPException(status_code=404, detail="Session not found")
+        
+        session_data = data_storage[session_id]
+        if not session_data.get("is_multi_table", False):
+            raise HTTPException(status_code=400, detail="Join operations are only available for multi-table sessions")
+        
+        # Get the tables
+        tables_storage = session_data.get("tables", {})
+        table_names = session_data.get("table_names", [])
+        
+        if not table_names or len(table_names) < 2:
+            raise HTTPException(status_code=400, detail="At least 2 tables are required for joining")
+        
+        # Perform joins
+        result_df = data_processor.join_tables(tables_storage, table_names, join_config, session_id)
+        
+        # Store the joined result as a new "virtual" table
+        joined_table_id = f"{session_id}_joined"
+        data_storage[session_id]["joined_table"] = {
+            "table_name": "joined_table",
+            "dataframe": result_df.to_dict(orient="records"),
+            "columns": list(result_df.columns),
+            "shape": tuple(int(x) for x in result_df.shape)
         }
         
-        # Get data summary
-        summary = data_processor.get_data_summary(df)
-        sample_data = df.head(5).to_dict(orient="records")
+        # Get summary
+        summary = data_processor.get_data_summary(result_df)
+        sample_data = result_df.head(5).to_dict(orient="records")
         
-        # Convert numpy types in sample_data to native Python types
+        # Convert numpy types
         for record in sample_data:
             for key, value in record.items():
                 if isinstance(value, (np.integer, np.int64, np.int32)):
@@ -316,9 +522,128 @@ async def upload_sql(request: Dict[str, Any]):
             "session_id": session_id,
             "summary": summary,
             "sample_data": sample_data,
-            "columns": list(df.columns),
-            "shape": tuple(int(x) for x in df.shape)
+            "columns": list(result_df.columns),
+            "shape": tuple(int(x) for x in result_df.shape),
+            "is_joined": True
         }
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Error joining tables: {str(e)}")
+
+@app.post("/api/upload-sql")
+async def upload_sql(request: Dict[str, Any]):
+    """Upload data from SQL query or multiple tables"""
+    try:
+        query = request.get("query")
+        connection_string = request.get("connection_string")
+        database = request.get("database")
+        tables = request.get("tables", [])  # List of table names
+        db_type = request.get("db_type", "postgresql")
+        
+        # If tables are provided, load from tables instead of query
+        if tables and database:
+            # Load multiple tables - keep them separate
+            tables_data = data_processor.load_tables(connection_string, database, tables, db_type)
+            
+            if not tables_data:
+                raise HTTPException(status_code=400, detail="No tables were loaded")
+            
+            # Store each table separately with a unique identifier
+            import uuid
+            session_id = str(uuid.uuid4())
+            
+            # Store tables in a nested structure
+            tables_storage = {}
+            for table_name, df_table in tables_data.items():
+                table_id = f"{session_id}_{table_name}"
+                tables_storage[table_id] = {
+                    "table_name": table_name,
+                    "dataframe": df_table.to_dict(orient="records"),
+                    "columns": list(df_table.columns),
+                    "shape": tuple(int(x) for x in df_table.shape)
+                }
+            
+            # Store the session with table references
+            data_storage[session_id] = {
+                "tables": tables_storage,
+                "table_names": list(tables_data.keys()),
+                "is_multi_table": True
+            }
+            
+            # Return summary for all tables
+            tables_summary = {}
+            for table_name, df_table in tables_data.items():
+                summary = data_processor.get_data_summary(df_table)
+                sample_data = df_table.head(5).to_dict(orient="records")
+                
+                # Convert numpy types
+                for record in sample_data:
+                    for key, value in record.items():
+                        if isinstance(value, (np.integer, np.int64, np.int32)):
+                            record[key] = int(value)
+                        elif isinstance(value, (np.floating, np.float64, np.float32)):
+                            record[key] = float(value)
+                        elif isinstance(value, np.bool_):
+                            record[key] = bool(value)
+                        elif pd.isna(value):
+                            record[key] = None
+                
+                tables_summary[table_name] = {
+                    "summary": summary,
+                    "sample_data": sample_data,
+                    "columns": list(df_table.columns),
+                    "shape": tuple(int(x) for x in df_table.shape)
+                }
+            
+            return {
+                "session_id": session_id,
+                "tables": tables_summary,
+                "table_names": list(tables_data.keys()),
+                "is_multi_table": True
+            }
+        elif query and connection_string:
+            # Load from SQL query (original behavior)
+            df = data_processor.load_sql(query, connection_string)
+            
+            # Generate session ID
+            import uuid
+            session_id = str(uuid.uuid4())
+            
+            # Store data as single table
+            data_storage[session_id] = {
+                "dataframe": df.to_dict(orient="records"),
+                "columns": list(df.columns),
+                "shape": tuple(int(x) for x in df.shape),
+                "is_multi_table": False
+            }
+        else:
+            raise HTTPException(status_code=400, detail="Either query or (tables and database) must be provided")
+        
+        # For single table (SQL query), continue with original logic
+        if query and connection_string:
+            # Get data summary
+            summary = data_processor.get_data_summary(df)
+            sample_data = df.head(5).to_dict(orient="records")
+            
+            # Convert numpy types in sample_data to native Python types
+            for record in sample_data:
+                for key, value in record.items():
+                    if isinstance(value, (np.integer, np.int64, np.int32)):
+                        record[key] = int(value)
+                    elif isinstance(value, (np.floating, np.float64, np.float32)):
+                        record[key] = float(value)
+                    elif isinstance(value, np.bool_):
+                        record[key] = bool(value)
+                    elif pd.isna(value):
+                        record[key] = None
+            
+            return {
+                "session_id": session_id,
+                "summary": summary,
+                "sample_data": sample_data,
+                "columns": list(df.columns),
+                "shape": tuple(int(x) for x in df.shape),
+                "is_multi_table": False
+            }
     
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error processing SQL query: {str(e)}")
