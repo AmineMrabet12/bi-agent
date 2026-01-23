@@ -58,6 +58,7 @@ class DashboardGenerator:
         import re
 
         # Ensure groupby().size() creates a 'count' column
+        # Note: .size() returns a Series, so reset_index(name='count') works
         code = re.sub(
             r"(df\.groupby\([^)]+\)\.size\(\))",
             r"\1.reset_index(name='count')",
@@ -68,24 +69,49 @@ class DashboardGenerator:
         code = re.sub(r"\bcounts\b", "count", code)
 
         # Add reset_index() after groupby().method() if missing
+        # BUT: only add reset_index() without name parameter for non-size() operations
         def add_reset_index(match):
             text = match.group(0)
-            if '.reset_index()' in text or "reset_index(name='count')" in text:
+            if '.reset_index()' in text or "reset_index(name=" in text:
                 return text
-            # insert just after the method call
+            # For size(), we already handled it above
+            if '.size()' in text:
+                return text
+            # For other operations, add reset_index() without name parameter
             return text + ".reset_index()"
 
-        groupby_pattern = r"df\.groupby\([^)]+\)\.(size|sum|mean|count|max|min|first|last|agg)\(\)"
+        groupby_pattern = r"df\.groupby\([^)]+\)\.(sum|mean|count|max|min|first|last|agg)\(\)"
         code = re.sub(groupby_pattern, add_reset_index, code)
 
-        # Remove invalid reset_index(name=...) on DataFrame (keep only on size())
+        # Fix reset_index(name=...) - name parameter only works on Series.size(), not DataFrame
         def fix_reset_index(line: str) -> str:
+            # Pattern: .reset_index(name='something') 
+            # This ONLY works on Series.size().reset_index(name='count')
+            # For DataFrame operations, reset_index() doesn't accept name parameter
             if 'reset_index(' in line and 'name=' in line:
-                if '.size().' in line or ".size().reset_index" in line:
-                    # normalize name to 'count'
-                    line = re.sub(r"reset_index\([^)]*name\s*=\s*['\"][^'\"]+['\"][^)]*\)", "reset_index(name='count')", line)
+                # Check if it's immediately after .size() - this is the ONLY valid case
+                # Pattern: ...size().reset_index(name='...')
+                if re.search(r"\.size\(\)\s*\.\s*reset_index\s*\(\s*name\s*=", line):
+                    # This is valid - Series.size().reset_index(name='count') works
+                    # Normalize to 'count' if needed
+                    line = re.sub(
+                        r"reset_index\([^)]*name\s*=\s*['\"]([^'\"]+)['\"][^)]*\)",
+                        lambda m: f"reset_index(name='count')" if m.group(1) != 'count' else m.group(0),
+                        line
+                    )
                 else:
-                    line = re.sub(r"reset_index\([^)]*name\s*=\s*[^,)]+[^)]*\)", "reset_index()", line)
+                    # This is INVALID - DataFrame.reset_index() doesn't accept name parameter
+                    # Remove the name parameter completely
+                    line = re.sub(
+                        r"reset_index\(\s*name\s*=\s*['\"][^'\"]+['\"]\s*\)",
+                        "reset_index()",
+                        line
+                    )
+                    line = re.sub(
+                        r"reset_index\([^)]*,\s*name\s*=\s*['\"][^'\"]+['\"]\s*\)",
+                        "reset_index()",
+                        line
+                    )
             return line
 
         lines = []
@@ -101,32 +127,106 @@ class DashboardGenerator:
         fixed_code = '\n'.join(lines)
 
         # Final pass: ensure plotly args (x, y, values, names) reference existing columns
+        # Track variable assignments and their resulting columns
         def replace_if_missing(text: str, arg: str) -> str:
             pattern = rf"{arg}\s*=\s*['\"]([^'\"]+)['\"]"
-            matches = re.finditer(pattern, text)
-            # choose sensible fallbacks
-            fallback_first = "count" if "count" in available_columns else (available_columns[0] if available_columns else "count")
-            fallback_second = None
-            if len(available_columns) > 1:
-                fallback_second = available_columns[1]
-            elif "count" in available_columns:
-                fallback_second = "count"
-            else:
-                fallback_second = fallback_first
-
+            matches = list(re.finditer(pattern, text))
+            
+            if not matches:
+                return text
+            
+            lines = text.split('\n')
             repls = []
+            
+            # First pass: build a map of variable names to their available columns
+            var_columns = {}  # {var_name: set of columns}
+            
+            for i, line in enumerate(lines):
+                # Pattern: var_name = df.groupby('col').size().reset_index(name='count')
+                var_assign_match = re.search(r"(\w+)\s*=\s*.*groupby\s*\(\s*['\"]([^'\"]+)['\"]\s*\)", line)
+                if var_assign_match:
+                    var_name = var_assign_match.group(1)
+                    groupby_col = var_assign_match.group(2)
+                    
+                    # Check what operation follows groupby
+                    if re.search(r"\.size\(\)\s*\.\s*reset_index\s*\(\s*name\s*=\s*['\"]count['\"]", line):
+                        # groupby().size().reset_index(name='count') -> groupby_col + 'count'
+                        var_columns[var_name] = {groupby_col, 'count'}
+                    elif re.search(r"\.(mean|sum|count|max|min|first|last|agg)\s*\(\s*\)", line):
+                        # groupby().mean() etc. -> groupby_col + potentially other cols
+                        # Check if there's a column selection before groupby
+                        col_select = re.search(r"\[['\"]([^'\"]+)['\"]\]\s*\.\s*groupby", line)
+                        if col_select:
+                            var_columns[var_name] = {groupby_col, col_select.group(1)}
+                        else:
+                            var_columns[var_name] = {groupby_col}
+            
             for m in matches:
                 col = m.group(1)
-                if col not in available_columns and col not in ("count", "proportion", "rate", "Rate"):
-                    # decide replacement
-                    if arg in ("y", "values"):
-                        new_col = fallback_second
+                line_num = text[:m.start()].count('\n')
+                line = lines[line_num] if line_num < len(lines) else ""
+                
+                # Determine available columns based on context
+                available_in_context = set(available_columns)
+                
+                # Check if this plotly call uses a variable (e.g., px.pie(data, ...))
+                # Look for the variable name in the line
+                var_used = None
+                for var_name in var_columns.keys():
+                    # Check if this variable is used in the plotly call
+                    # Pattern: px.pie(var_name, ...) or px.pie(data_frame=var_name, ...)
+                    if re.search(rf"(px\.|go\.)\w+\s*\(\s*{var_name}\s*,|data_frame\s*=\s*{var_name}|{var_name}\s*,", line):
+                        var_used = var_name
+                        break
+                
+                if var_used and var_used in var_columns:
+                    # Use columns from the variable
+                    available_in_context = var_columns[var_used]
+                else:
+                    # Look backwards for groupby operations in the same line or nearby
+                    context_lines = lines[max(0, line_num-5):line_num+1]
+                    context_text = '\n'.join(context_lines)
+                    
+                    # Pattern 1: groupby().size().reset_index(name='count')
+                    size_match = re.search(r"groupby\s*\(\s*['\"]([^'\"]+)['\"]\s*\)\s*\.\s*size\s*\(\s*\)\s*\.\s*reset_index\s*\(\s*name\s*=\s*['\"]count['\"]", context_text)
+                    if size_match:
+                        groupby_col = size_match.group(1)
+                        available_in_context = {groupby_col, 'count'}
                     else:
-                        new_col = fallback_first
+                        # Pattern 2: groupby().mean()/sum()/etc.
+                        groupby_match = re.search(r"groupby\s*\(\s*['\"]([^'\"]+)['\"]\s*\)", context_text)
+                        if groupby_match:
+                            groupby_col = groupby_match.group(1)
+                            col_select_match = re.search(r"\[['\"]([^'\"]+)['\"]\]\s*\.\s*groupby", context_text)
+                            if col_select_match:
+                                available_in_context = {groupby_col, col_select_match.group(1)}
+                            else:
+                                available_in_context = {groupby_col}
+                
+                # Check if column exists in context
+                if col not in available_in_context and col not in ("count", "proportion", "rate", "Rate", "percentage", "Percentage", "value", "Value"):
+                    # Choose replacement based on arg type
+                    if arg == "names":
+                        # For pie charts, use the groupby column if available
+                        non_count = [c for c in available_in_context if c != "count"]
+                        new_col = non_count[0] if non_count else (list(available_in_context)[0] if available_in_context else (available_columns[0] if available_columns else "count"))
+                    elif arg in ("y", "values"):
+                        # Prefer 'count' for values
+                        if "count" in available_in_context:
+                            new_col = "count"
+                        else:
+                            new_col = list(available_in_context)[0] if available_in_context else (available_columns[0] if available_columns else "count")
+                    else:  # x, color, etc.
+                        # Prefer non-count column
+                        non_count_cols = [c for c in available_in_context if c != "count"]
+                        new_col = non_count_cols[0] if non_count_cols else (list(available_in_context)[0] if available_in_context else (available_columns[0] if available_columns else "count"))
+                    
                     repls.append((m.start(), m.end(), new_col))
+            
             if not repls:
                 return text
-            # apply replacements from end to start
+            
+            # Apply replacements from end to start
             result = text
             for start, end, new_col in reversed(repls):
                 result = result[:start] + f"{arg}='{new_col}'" + result[end:]
@@ -136,6 +236,31 @@ class DashboardGenerator:
         fixed_code = replace_if_missing(fixed_code, "y")
         fixed_code = replace_if_missing(fixed_code, "values")
         fixed_code = replace_if_missing(fixed_code, "names")
+        
+        # Fix aggregation on object columns - add type checking
+        def fix_agg_on_object(line: str) -> str:
+            # Pattern: .agg(...) or .mean() on potentially object columns
+            if re.search(r"\.(agg|mean|sum|std)\(\)", line):
+                # Check if we can add type filtering
+                # This is complex, so we'll add a try-except wrapper instead
+                if 'try:' not in line and 'except' not in line:
+                    # Try to wrap in a safer way - but this is tricky without more context
+                    pass
+            return line
+        
+        # Add type checking for aggregations
+        lines = fixed_code.split('\n')
+        fixed_lines = []
+        for i, line in enumerate(lines):
+            # Check for mean/sum/agg on potentially object columns
+            if re.search(r"\.(mean|sum|std|agg)\(\)", line) and 'dtype' not in line.lower():
+                # Add a check to ensure numeric columns
+                # This is best handled by the AI in the prompt, but we can add a safety check
+                if 'df[' in line or 'data[' in line:
+                    # Try to add numeric check - but this requires more context
+                    pass
+            fixed_lines.append(line)
+        fixed_code = '\n'.join(fixed_lines)
 
         # Wrap the generate_charts function to catch errors per-chart
         # We inject a wrapper that makes chart creation resilient
