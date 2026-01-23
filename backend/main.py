@@ -32,7 +32,8 @@ app.add_middleware(
 data_processor = DataProcessor()
 bi_agent = BIAgent(
     api_key=os.getenv("OPENAI_API_KEY"),
-    model=os.getenv("OPENAI_MODEL", "gpt-4-turbo-preview")
+    # model=os.getenv("OPENAI_MODEL", "gpt-4-turbo-preview")
+    model=os.getenv("OPENAI_MODEL", "gpt-5.1-codex-max")
 )
 dashboard_generator = DashboardGenerator()
 
@@ -106,6 +107,8 @@ async def analyze_data(request: Dict[str, Any]):
     try:
         session_id = request.get("session_id")
         table_name = request.get("table_name")  # For multi-table sessions
+        use_cleaned_data = request.get("use_cleaned_data", False)  # Whether to analyze cleaned data
+        user_request = request.get("user_request", "")  # Custom user request
         
         if not session_id or session_id not in data_storage:
             raise HTTPException(status_code=404, detail="Session not found")
@@ -113,29 +116,41 @@ async def analyze_data(request: Dict[str, Any]):
         session_data = data_storage[session_id]
         is_multi_table = session_data.get("is_multi_table", False)
         
-        # Handle multi-table sessions
-        if is_multi_table:
-            if not table_name:
-                raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+        # Determine which data source to use (original or cleaned)
+        if use_cleaned_data:
+            # Use cleaned data if available
+            cleaned_key = f"{session_id}_{table_name}" if is_multi_table else session_id
             
-            # Check if it's a joined table
-            if table_name == "joined_table":
-                joined_table_data = session_data.get("joined_table")
-                if not joined_table_data:
-                    raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
-                df_data = joined_table_data["dataframe"]
-            else:
-                tables_storage = session_data.get("tables", {})
-                table_id = f"{session_id}_{table_name}"
-                
-                if table_id not in tables_storage:
-                    raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found in session")
-                
-                table_data = tables_storage[table_id]
-                df_data = table_data["dataframe"]
+            if cleaned_key not in cleaned_data_storage:
+                raise HTTPException(status_code=404, detail="Cleaned data not found. Please apply cleaning operations first.")
+            
+            cleaned_data = cleaned_data_storage[cleaned_key]
+            df_data = cleaned_data["dataframe"]
         else:
-            # Single table session
-            df_data = session_data["dataframe"]
+            # Use original data
+            # Handle multi-table sessions
+            if is_multi_table:
+                if not table_name:
+                    raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+                
+                # Check if it's a joined table
+                if table_name == "joined_table":
+                    joined_table_data = session_data.get("joined_table")
+                    if not joined_table_data:
+                        raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
+                    df_data = joined_table_data["dataframe"]
+                else:
+                    tables_storage = session_data.get("tables", {})
+                    table_id = f"{session_id}_{table_name}"
+                    
+                    if table_id not in tables_storage:
+                        raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found in session")
+                    
+                    table_data = tables_storage[table_id]
+                    df_data = table_data["dataframe"]
+            else:
+                # Single table session
+                df_data = session_data["dataframe"]
         
         # Reconstruct dataframe
         try:
@@ -149,6 +164,7 @@ async def analyze_data(request: Dict[str, Any]):
             raise HTTPException(status_code=400, detail="DataFrame is empty")
         
         print(f"DEBUG: DataFrame shape: {df.shape}, columns: {list(df.columns)[:10]}")
+        print(f"DEBUG: Analyzing {'cleaned' if use_cleaned_data else 'original'} data")
         
         # Get summary
         try:
@@ -161,9 +177,9 @@ async def analyze_data(request: Dict[str, Any]):
         
         sample_data = df.head(5).to_string()
         
-        # Analyze with BI Agent
+        # Analyze with BI Agent (pass user_request and is_cleaned_data flag if provided)
         try:
-            analysis = bi_agent.analyze_data(summary, sample_data)
+            analysis = bi_agent.analyze_data(summary, sample_data, user_request=user_request, is_cleaned_data=use_cleaned_data)
         except Exception as e:
             print(f"ERROR: BI Agent analysis failed: {str(e)}")
             import traceback
@@ -177,7 +193,8 @@ async def analyze_data(request: Dict[str, Any]):
         return {
             "session_id": session_id,
             "table_name": table_name if is_multi_table else None,
-            "proposal": analysis
+            "proposal": analysis,
+            "is_cleaned_data": use_cleaned_data
         }
     
     except HTTPException:
@@ -203,29 +220,40 @@ async def apply_cleaning(request: Dict[str, Any]):
         session_data = data_storage[session_id]
         is_multi_table = session_data.get("is_multi_table", False)
         
-        # Handle multi-table sessions
-        if is_multi_table:
-            if not table_name:
-                raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
-            
-            # Check if it's a joined table
-            if table_name == "joined_table":
-                joined_table_data = session_data.get("joined_table")
-                if not joined_table_data:
-                    raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
-                df_data = joined_table_data["dataframe"]
-            else:
-                tables_storage = session_data.get("tables", {})
-                table_id = f"{session_id}_{table_name}"
-                
-                if table_id not in tables_storage:
-                    raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found in session")
-                
-                table_data = tables_storage[table_id]
-                df_data = table_data["dataframe"]
+        # Check if cleaned data exists - if so, use it as the base for further cleaning (iterative cleaning)
+        cleaned_key = f"{session_id}_{table_name}" if is_multi_table else session_id
+        use_existing_cleaned = cleaned_key in cleaned_data_storage
+        
+        if use_existing_cleaned:
+            # Use existing cleaned data as the base for further cleaning
+            cleaned_data = cleaned_data_storage[cleaned_key]
+            df_data = cleaned_data["dataframe"]
+            print(f"DEBUG: Using existing cleaned data as base for further cleaning")
         else:
-            # Single table session
-            df_data = session_data["dataframe"]
+            # Use original data as base
+            # Handle multi-table sessions
+            if is_multi_table:
+                if not table_name:
+                    raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+                
+                # Check if it's a joined table
+                if table_name == "joined_table":
+                    joined_table_data = session_data.get("joined_table")
+                    if not joined_table_data:
+                        raise HTTPException(status_code=404, detail="Joined table not found. Please create a join first.")
+                    df_data = joined_table_data["dataframe"]
+                else:
+                    tables_storage = session_data.get("tables", {})
+                    table_id = f"{session_id}_{table_name}"
+                    
+                    if table_id not in tables_storage:
+                        raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found in session")
+                    
+                    table_data = tables_storage[table_id]
+                    df_data = table_data["dataframe"]
+            else:
+                # Single table session
+                df_data = session_data["dataframe"]
         
         # Reconstruct dataframe
         df = pd.DataFrame(df_data)

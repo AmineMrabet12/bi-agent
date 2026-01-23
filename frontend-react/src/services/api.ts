@@ -1,0 +1,103 @@
+import axios from 'axios';
+
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+
+const api = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    'Content-Type': 'application/json',
+  },
+});
+
+// File upload API
+export const uploadFile = async (file: File) => {
+  const formData = new FormData();
+  formData.append('file', file);
+  
+  const response = await api.post('/api/upload', formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data',
+    },
+  });
+  
+  return response.data;
+};
+
+// SQL Connection APIs
+export const testSqlConnection = async (connectionData: any) => {
+  const response = await api.post('/api/test-sql-connection', connectionData);
+  return response.data;
+};
+
+export const listDatabases = async (connectionString: string, dbType: string) => {
+  const response = await api.post('/api/list-databases', {
+    connection_string: connectionString,
+    db_type: dbType,
+  });
+  return response.data;
+};
+
+export const listTables = async (connectionString: string, database: string, dbType: string) => {
+  const response = await api.post('/api/list-tables', {
+    connection_string: connectionString,
+    database,
+    db_type: dbType,
+  });
+  return response.data;
+};
+
+export const getTableSchema = async (connectionString: string, database: string, tableName: string, dbType: string) => {
+  const response = await api.post('/api/get-table-schema', {
+    connection_string: connectionString,
+    database,
+    table_name: tableName,
+    db_type: dbType,
+  });
+  return response.data;
+};
+
+export const uploadSqlTables = async (connectionData: any) => {
+  const response = await api.post('/api/upload-sql', connectionData);
+  return response.data;
+};
+
+// Data Modeling APIs
+export const joinTables = async (sessionId: string, joinConfig: any[]) => {
+  const response = await api.post('/api/join-tables', {
+    session_id: sessionId,
+    join_config: joinConfig,
+  });
+  return response.data;
+};
+
+// Data Analysis APIs
+export const analyzeData = async (sessionId: string, tableName?: string, useCleanedData?: boolean, userRequest?: string) => {
+  const response = await api.post('/api/analyze', {
+    session_id: sessionId,
+    table_name: tableName,
+    use_cleaned_data: useCleanedData || false,
+    user_request: userRequest || '',
+  });
+  return response.data;
+};
+
+export const applyCleaning = async (sessionId: string, operations: any[], tableName?: string) => {
+  const response = await api.post('/api/apply-cleaning', {
+    session_id: sessionId,
+    operations,
+    table_name: tableName,
+  });
+  return response.data;
+};
+
+// Dashboard APIs
+export const generateDashboard = async (sessionId: string, tableName?: string) => {
+  const response = await api.post('/api/generate-dashboard', {
+    session_id: sessionId,
+    table_name: tableName,
+  });
+  return response.data;
+};
+
+export default api;
+

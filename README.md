@@ -8,18 +8,21 @@ A comprehensive BI Agent application that uses AI to analyze data, clean it, and
 - **AI-Powered Data Cleaning**: Intelligent data cleaning with interactive approval workflow
 - **Advanced Dashboard Generation**: Automatically creates comprehensive dashboards with advanced visualizations
 - **Export Functionality**: Save dashboards and cleaned data
-- **Interactive UI**: Streamlit-based web interface for seamless user experience
+- **Interactive UI**: Choose between Streamlit or modern React + TypeScript frontend
 
 ## Architecture
 
 - **Backend**: FastAPI with OpenAI API integration for BI Agent reasoning
-- **Frontend**: Streamlit for interactive web interface
+- **Frontend Options**:
+  - Streamlit (Python-based, simple setup)
+  - React + TypeScript (Modern, animated, single-page UI) ⭐ **NEW**
 - **AI Agent**: Uses OpenAI's reasoning API to analyze data and generate insights
 
 ## Setup
 
 ### Prerequisites
 - Python 3.8 or higher
+- Node.js 18+ and npm (for React frontend)
 - OpenAI API key (for GPT-4 access)
 - Conda (optional, recommended) or venv
 
@@ -68,12 +71,25 @@ cd backend
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-2. Start the Streamlit frontend (in another terminal):
+2. Start a frontend (choose one):
+
+**React Frontend (Recommended):**
+```bash
+cd frontend-react
+npm install
+npm run dev
+# Opens at http://localhost:3000
+```
+
+**Streamlit Frontend:**
 ```bash
 ./start_frontend.sh
 # Or manually:
 streamlit run frontend/app.py --server.port 8501
+# Opens at http://localhost:8501
 ```
+
+See [REACT_SETUP.md](./REACT_SETUP.md) for detailed React setup instructions.
 
 **Option 2: Manual startup**
 

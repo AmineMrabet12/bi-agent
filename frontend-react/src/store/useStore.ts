@@ -1,0 +1,101 @@
+import { create } from 'zustand';
+
+export interface PipelineStep {
+  id: string;
+  name: string;
+  status: 'pending' | 'in_progress' | 'completed' | 'error' | 'skipped';
+  data?: any;
+}
+
+export interface AppState {
+  sessionId: string | null;
+  steps: PipelineStep[];
+  currentStep: number; // -1 means no modal open
+  isMultiTable: boolean;
+  tableNames: string[];
+  selectedTable: string | null;
+  joinedTable: any | null;
+  dashboard: any | null;
+  dataSummary: any | null; // Summary data from upload (single table)
+  tablesData: Record<string, any> | null; // Tables data with summaries (multi-table)
+  
+  setSessionId: (id: string) => void;
+  updateStepStatus: (stepId: string, status: PipelineStep['status'], data?: any) => void;
+  setCurrentStep: (step: number) => void;
+  setMultiTable: (isMulti: boolean, tables?: string[]) => void;
+  setSelectedTable: (table: string) => void;
+  setJoinedTable: (table: any) => void;
+  setDashboard: (dashboard: any) => void;
+  setDataSummary: (summary: any) => void;
+  setCleanedDataSummary: (summary: any) => void;
+  setTablesData: (tables: Record<string, any> | null) => void;
+  setCleanedTablesData: (tables: Record<string, any> | null) => void;
+  reset: () => void;
+}
+
+const initialSteps: PipelineStep[] = [
+  { id: 'upload', name: 'Data Upload', status: 'pending' },
+  { id: 'modeling', name: 'Data Modeling', status: 'pending' },
+  { id: 'cleaning', name: 'Data Cleaning', status: 'pending' },
+  { id: 'dashboard', name: 'Dashboard', status: 'pending' },
+];
+
+export const useStore = create<AppState>((set) => ({
+  sessionId: null,
+  steps: initialSteps,
+  currentStep: -1, // Start with no modal open
+  isMultiTable: false,
+  tableNames: [],
+  selectedTable: null,
+  joinedTable: null,
+  dashboard: null,
+  dataSummary: null,
+  cleanedDataSummary: null,
+  tablesData: null,
+  cleanedTablesData: null,
+
+  setSessionId: (id) => set({ sessionId: id }),
+  
+  updateStepStatus: (stepId, status, data) =>
+    set((state) => ({
+      steps: state.steps.map((step) =>
+        step.id === stepId ? { ...step, status, data } : step
+      ),
+    })),
+  
+  setCurrentStep: (step) => set({ currentStep: step }),
+  
+  setMultiTable: (isMulti, tables = []) =>
+    set({ isMultiTable: isMulti, tableNames: tables }),
+  
+  setSelectedTable: (table) => set({ selectedTable: table }),
+  
+  setJoinedTable: (table) => set({ joinedTable: table }),
+  
+  setDashboard: (dashboard) => set({ dashboard }),
+  
+  setDataSummary: (summary) => set({ dataSummary: summary }),
+  
+  setCleanedDataSummary: (summary) => set({ cleanedDataSummary: summary }),
+  
+  setTablesData: (tables) => set({ tablesData: tables }),
+  
+  setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
+  
+  reset: () =>
+    set({
+      sessionId: null,
+      steps: initialSteps,
+      currentStep: -1,
+      isMultiTable: false,
+      tableNames: [],
+      selectedTable: null,
+      joinedTable: null,
+      dashboard: null,
+      dataSummary: null,
+      cleanedDataSummary: null,
+      tablesData: null,
+      cleanedTablesData: null,
+    }),
+}));
+

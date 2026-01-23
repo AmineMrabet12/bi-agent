@@ -1,0 +1,272 @@
+import React, { useEffect, useState } from 'react';
+import Plot from 'react-plotly.js';
+import { BarChart3, Loader2, Download, ArrowLeft, RefreshCw } from 'lucide-react';
+import { generateDashboard } from '../services/api';
+import { useStore } from '../store/useStore';
+import toast from 'react-hot-toast';
+
+export const DashboardView: React.FC = () => {
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboard, setDashboard, updateStepStatus, setCurrentStep } = useStore();
+  const [loading, setLoading] = useState(false);
+  const [selectedTableForDashboard, setSelectedTableForDashboard] = useState(selectedTable || tableNames[0] || '');
+
+  // Debug logging
+  useEffect(() => {
+    console.log('DashboardView rendered', { 
+      sessionId, 
+      dashboard: !!dashboard, 
+      isMultiTable, 
+      tableNames,
+      selectedTableForDashboard 
+    });
+  }, [sessionId, dashboard, isMultiTable, tableNames, selectedTableForDashboard]);
+
+  const handleGenerateDashboard = async () => {
+    console.log('handleGenerateDashboard called', { sessionId, isMultiTable, selectedTableForDashboard });
+    
+    if (!sessionId) {
+      toast.error('No session found. Please upload data first.');
+      return;
+    }
+
+    setLoading(true);
+    updateStepStatus('dashboard', 'in_progress');
+
+    try {
+      const tableName = isMultiTable ? selectedTableForDashboard : undefined;
+      console.log('Calling generateDashboard API', { sessionId, tableName });
+      
+      const result = await generateDashboard(sessionId, tableName);
+      console.log('Dashboard generated successfully', result);
+      
+      setDashboard(result);
+      updateStepStatus('dashboard', 'completed', result);
+      toast.success('Dashboard generated successfully!');
+    } catch (error: any) {
+      console.error('Error generating dashboard', error);
+      const errorMessage = error.response?.data?.detail || error.message || 'Failed to generate dashboard';
+      toast.error(errorMessage);
+      updateStepStatus('dashboard', 'error');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleExport = () => {
+    if (!dashboard) return;
+    
+    const dataStr = JSON.stringify(dashboard, null, 2);
+    const dataBlob = new Blob([dataStr], { type: 'application/json' });
+    const url = URL.createObjectURL(dataBlob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'dashboard.json';
+    link.click();
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <div className="text-center">
+          <Loader2 className="w-16 h-16 animate-spin mx-auto mb-4 text-blue-500" />
+          <p className="text-xl font-semibold">Generating Dashboard...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!dashboard) {
+    return (
+      <div className="min-h-screen bg-gray-50 p-8">
+        <div className="max-w-7xl mx-auto">
+          <div className="mb-6">
+            <button
+              onClick={() => {
+                console.log('Back to Workflow clicked (empty state)');
+                setCurrentStep(-1);
+              }}
+              className="flex items-center gap-2 bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300 transition-colors relative z-50"
+              style={{ pointerEvents: 'auto' }}
+            >
+              <ArrowLeft className="w-5 h-5" />
+              Back to Workflow
+            </button>
+          </div>
+          
+          <div className="flex items-center justify-center min-h-[60vh]">
+            <div className="text-center max-w-md bg-white p-8 rounded-lg shadow-lg border border-gray-200">
+              <BarChart3 className="w-16 h-16 mx-auto mb-4 text-gray-400" />
+              <h2 className="text-2xl font-bold mb-4 text-gray-800">No Dashboard Yet</h2>
+              <p className="text-gray-600 mb-6">
+                Generate a dashboard with visualizations and insights from your cleaned data.
+              </p>
+              
+              {isMultiTable && tableNames.length > 0 && (
+                <div className="mb-6">
+                  <label className="block text-sm font-medium mb-2 text-gray-700">Select Table</label>
+                  <select
+                    value={selectedTableForDashboard}
+                    onChange={(e) => setSelectedTableForDashboard(e.target.value)}
+                    className="w-full p-2 border border-gray-300 rounded-lg bg-white text-gray-800"
+                  >
+                    {tableNames.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              
+              <button
+                onClick={handleGenerateDashboard}
+                disabled={loading || !sessionId}
+                className="bg-blue-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed relative z-50"
+                style={{ pointerEvents: loading ? 'none' : 'auto' }}
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin inline mr-2" />
+                    Generating...
+                  </>
+                ) : (
+                  'Generate Dashboard'
+                )}
+              </button>
+              
+              {!sessionId && (
+                <p className="text-sm text-red-600 mt-4">
+                  No session found. Please upload data first.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const charts = dashboard.charts || [];
+
+  return (
+    <div className="min-h-screen bg-gray-50 p-8">
+      <div className="max-w-7xl mx-auto">
+        <div className="flex items-center justify-between mb-8">
+          <div className="flex items-center gap-4">
+            <button
+              onClick={() => {
+                console.log('Back to Workflow clicked (dashboard view)');
+                setCurrentStep(-1);
+              }}
+              className="flex items-center gap-2 bg-gray-200 text-gray-700 px-4 py-2 rounded-lg hover:bg-gray-300 transition-colors relative z-50"
+              style={{ pointerEvents: 'auto' }}
+            >
+              <ArrowLeft className="w-5 h-5" />
+              Back to Workflow
+            </button>
+            <div>
+              <h1 className="text-3xl font-bold text-gray-800">Dashboard</h1>
+              <p className="text-gray-600 mt-1">Data visualization and insights</p>
+            </div>
+          </div>
+          {dashboard && (
+            <div className="flex items-center gap-3">
+              {isMultiTable && tableNames.length > 0 && (
+                <select
+                  value={selectedTableForDashboard}
+                  onChange={(e) => setSelectedTableForDashboard(e.target.value)}
+                  className="p-2 border border-gray-300 rounded-lg bg-white text-gray-800"
+                >
+                  {tableNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <button
+                onClick={handleGenerateDashboard}
+                disabled={loading || !sessionId}
+                className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                style={{ pointerEvents: loading ? 'none' : 'auto' }}
+              >
+                {loading ? (
+                  <>
+                    <Loader2 className="w-5 h-5 animate-spin" />
+                    Regenerating...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-5 h-5" />
+                    Regenerate Dashboard
+                  </>
+                )}
+              </button>
+              <button
+                onClick={handleExport}
+                className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
+              >
+                <Download className="w-5 h-5" />
+                Export Dashboard
+              </button>
+            </div>
+          )}
+        </div>
+
+        {dashboard.insights && dashboard.insights.length > 0 && (
+          <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-8">
+            <h2 className="text-xl font-semibold text-blue-900 mb-4">Key Insights</h2>
+            <ul className="space-y-2">
+              {dashboard.insights.map((insight: string, index: number) => (
+                <li key={index} className="text-blue-800 flex items-start gap-2">
+                  <span className="text-blue-500">•</span>
+                  <span>{insight}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+
+        {charts.length === 0 ? (
+          <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
+            <BarChart3 className="w-16 h-16 mx-auto mb-4 text-gray-400" />
+            <p className="text-gray-600">No charts available</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {charts.map((chart: any, index: number) => (
+              <div key={index} className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+                <h3 className="text-lg font-semibold mb-4 text-gray-800">{chart.title || `Chart ${index + 1}`}</h3>
+                <div className="w-full h-96">
+                  {chart.figure && (
+                    <Plot
+                      data={chart.figure.data || []}
+                      layout={{
+                        ...chart.figure.layout,
+                        autosize: true,
+                        height: 400,
+                        margin: { l: 50, r: 50, t: 50, b: 50 },
+                      }}
+                      config={{ responsive: true, displayModeBar: true }}
+                      style={{ width: '100%', height: '100%' }}
+                    />
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {dashboard.code && (
+          <details className="mt-8 bg-gray-50 rounded-lg p-4">
+            <summary className="cursor-pointer font-semibold text-gray-700">View Generated Code</summary>
+            <pre className="mt-4 p-4 bg-gray-900 text-green-400 rounded-lg overflow-x-auto text-sm">
+              <code>{dashboard.code}</code>
+            </pre>
+          </details>
+        )}
+      </div>
+    </div>
+  );
+};
+
