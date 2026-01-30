@@ -5,6 +5,7 @@ import { UploadModal } from './UploadModal';
 import { ModelingModal } from './ModelingModal';
 import { CleaningModal } from './CleaningModal';
 import { DashboardView } from './DashboardView';
+import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
 import toast from 'react-hot-toast';
 
@@ -39,9 +40,13 @@ export const Workflow: React.FC = () => {
   };
 
   // Show dashboard view when dashboard box is clicked (step 3)
-  // But allow going back to workflow by setting currentStep to -1
   if (currentStep === 3) {
     return <DashboardView />;
+  }
+
+  // Show report view when report box is clicked (step 4)
+  if (currentStep === 4) {
+    return <ReportView />;
   }
   
   // If dashboard is completed but user is not on dashboard step, show workflow

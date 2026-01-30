@@ -11,7 +11,8 @@ load_dotenv()
 class BIAgent:
     """BI Agent using OpenAI API for data analysis and reasoning"""
     
-    def __init__(self, api_key: str = None, model: str = "gpt-4-turbo-preview"):
+    # def __init__(self, api_key: str = None, model: str = "gpt-4-turbo-preview"):
+    def __init__(self, api_key: str = None, model: str = "gpt-5.1-codex-max"):
         self.api_key = api_key or os.getenv("OPENAI_API_KEY")
         if not self.api_key:
             raise ValueError("OpenAI API key is required")
@@ -246,6 +247,75 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         except Exception as e:
             raise Exception(f"Error in dashboard code generation: {str(e)}")
     
+    def generate_single_chart_code(
+        self,
+        cleaned_data_summary: Dict[str, Any],
+        sample_data: str,
+        columns: List[str],
+        chart_title: str,
+        chart_type: str,
+        action: str,
+        user_request: str = "",
+    ) -> str:
+        """Generate Python code that creates a single chart based on user action (regenerate, fix, verify, custom)."""
+        action_instructions = {
+            "regenerate": "Create a NEW chart that shows similar or related insights but with a different visualization (e.g. different chart type or different breakdown). Keep it professional and meaningful.",
+            "fix": "FIX the chart: identify and correct any errors (wrong columns, wrong aggregation, styling issues). Return a single corrected chart that works with the data.",
+            "verify": "VERIFY the chart: check if it correctly represents the data and fix any issues. Return a single chart that is correct and well-formatted.",
+            "custom": f"Follow the user's specific request: {user_request or 'Create an improved or alternative chart.'}",
+        }
+        instruction = action_instructions.get(action, action_instructions["custom"])
+        if action == "custom" and user_request:
+            instruction = f"Follow the user's specific request: {user_request}"
+
+        prompt = f"""You are an expert Plotly developer. Generate Python code that defines a function generate_single_chart(df) which returns ONE chart dict.
+
+Data Summary:
+{json.dumps(cleaned_data_summary, indent=2)}
+
+Available Columns: {columns}
+
+Sample Data (first 5 rows):
+{sample_data}
+
+Current chart context (for fix/verify/regenerate):
+- Title: {chart_title}
+- Type: {chart_type}
+
+User action: {action.upper()}
+Instruction: {instruction}
+
+CRITICAL RULES:
+- Define a function: def generate_single_chart(df): ... that returns ONE dict.
+- The return dict MUST have exactly these keys: "title" (string), "figure" (the Plotly figure object), "type" (string like "bar", "pie").
+- Use the key name "figure" not "fig". Example: return {{ "title": "My Chart", "figure": fig, "type": "bar" }}
+- Use only columns from the list above. After groupby, use .reset_index(name='count') for .size(); for other aggregations use .reset_index().
+- Use pandas as pd, plotly.express as px, plotly.graph_objects as go, numpy as np (already in scope).
+- Create the Plotly figure in a variable (e.g. fig = px.bar(...)), then return {{ "title": "...", "figure": fig, "type": "bar" }}.
+- Wrap chart creation in try/except and return the chart dict on success.
+
+Respond with VALID PYTHON CODE ONLY (no markdown)."""
+
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You generate minimal, executable Python code for a single Plotly chart. You return only code, no explanation."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.5,
+            )
+            code = response.choices[0].message.content.strip()
+            if code.startswith("```python"):
+                code = code[9:]
+            elif code.startswith("```"):
+                code = code[3:]
+            if code.endswith("```"):
+                code = code[:-3]
+            return code.strip()
+        except Exception as e:
+            raise Exception(f"Error generating single chart code: {str(e)}")
+    
     def generate_insights(self, data_summary: Dict[str, Any], charts_data: List[Dict[str, Any]]) -> List[str]:
         """Generate insights based on data and charts"""
         
@@ -285,4 +355,52 @@ Respond in JSON format:
         
         except Exception as e:
             raise Exception(f"Error in insights generation: {str(e)}")
+
+    def generate_report_sections(self, charts_metadata: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Generate analysis, insights, and explanations for each chart for the report view."""
+        if not charts_metadata:
+            return []
+        charts_list = [
+            {"chart_index": i, "title": c.get("title", "Chart"), "type": c.get("type", "chart")}
+            for i, c in enumerate(charts_metadata)
+        ]
+        prompt = f"""You are an expert Business Intelligence Analyst. For each of the following dashboard charts, provide a short analysis, key insights, and a clear explanation that would help a reader understand what the chart shows and why it matters.
+
+Charts (title and type):
+{json.dumps(charts_list, indent=2)}
+
+For EACH chart, provide:
+1. analysis: 2-4 sentences describing what the chart shows and what it reveals about the data.
+2. key_insights: a list of 2-4 bullet-point insights (short phrases or one sentence each).
+3. explanation: 1-2 sentences in plain language for non-experts.
+
+Respond in JSON format only:
+{{
+    "sections": [
+        {{
+            "chart_index": 0,
+            "analysis": "This chart shows...",
+            "key_insights": ["Insight 1", "Insight 2", ...],
+            "explanation": "In simple terms, ..."
+        }},
+        ...
+    ]
+}}
+Ensure you have exactly one section per chart, in order (chart_index 0, 1, 2, ...)."""
+
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.5,
+                response_format={"type": "json_object"}
+            )
+            result = json.loads(response.choices[0].message.content)
+            sections = result.get("sections", [])
+            return sections
+        except Exception as e:
+            raise Exception(f"Error generating report sections: {str(e)}")
 

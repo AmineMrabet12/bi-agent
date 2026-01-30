@@ -18,7 +18,9 @@ export interface AppState {
   dashboard: any | null;
   dataSummary: any | null; // Summary data from upload (single table)
   tablesData: Record<string, any> | null; // Tables data with summaries (multi-table)
-  
+  reportSections: any[] | null; // Cached report sections
+  reportDashboardKey: string | null; // Key of dashboard this report was generated for
+
   setSessionId: (id: string) => void;
   updateStepStatus: (stepId: string, status: PipelineStep['status'], data?: any) => void;
   setCurrentStep: (step: number) => void;
@@ -30,6 +32,8 @@ export interface AppState {
   setCleanedDataSummary: (summary: any) => void;
   setTablesData: (tables: Record<string, any> | null) => void;
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
+  setReportCache: (sections: any[], dashboardKey: string) => void;
+  clearReportCache: () => void;
   reset: () => void;
 }
 
@@ -38,6 +42,7 @@ const initialSteps: PipelineStep[] = [
   { id: 'modeling', name: 'Data Modeling', status: 'pending' },
   { id: 'cleaning', name: 'Data Cleaning', status: 'pending' },
   { id: 'dashboard', name: 'Dashboard', status: 'pending' },
+  { id: 'report', name: 'Report', status: 'pending' },
 ];
 
 export const useStore = create<AppState>((set) => ({
@@ -53,6 +58,8 @@ export const useStore = create<AppState>((set) => ({
   cleanedDataSummary: null,
   tablesData: null,
   cleanedTablesData: null,
+  reportSections: null,
+  reportDashboardKey: null,
 
   setSessionId: (id) => set({ sessionId: id }),
   
@@ -81,7 +88,9 @@ export const useStore = create<AppState>((set) => ({
   setTablesData: (tables) => set({ tablesData: tables }),
   
   setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
-  
+  setReportCache: (sections, dashboardKey) => set({ reportSections: sections, reportDashboardKey: dashboardKey }),
+  clearReportCache: () => set({ reportSections: null, reportDashboardKey: null }),
+
   reset: () =>
     set({
       sessionId: null,
@@ -96,6 +105,8 @@ export const useStore = create<AppState>((set) => ({
       cleanedDataSummary: null,
       tablesData: null,
       cleanedTablesData: null,
+      reportSections: null,
+      reportDashboardKey: null,
     }),
 }));
 

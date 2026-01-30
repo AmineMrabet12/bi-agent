@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import Plot from 'react-plotly.js';
-import { BarChart3, Loader2, Download, ArrowLeft, RefreshCw } from 'lucide-react';
+import { BarChart3, Loader2, Download, ArrowLeft, RefreshCw, FileText } from 'lucide-react';
 import { generateDashboard } from '../services/api';
 import { useStore } from '../store/useStore';
+import { ChartActionModal } from './ChartActionModal';
 import toast from 'react-hot-toast';
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboard, setDashboard, updateStepStatus, setCurrentStep } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboard, setDashboard, updateStepStatus, setCurrentStep, clearReportCache } = useStore();
   const [loading, setLoading] = useState(false);
   const [selectedTableForDashboard, setSelectedTableForDashboard] = useState(selectedTable || tableNames[0] || '');
+  const [selectedChartIndex, setSelectedChartIndex] = useState<number | null>(null);
 
   // Debug logging
   useEffect(() => {
@@ -40,6 +42,7 @@ export const DashboardView: React.FC = () => {
       console.log('Dashboard generated successfully', result);
       
       setDashboard(result);
+      clearReportCache();
       updateStepStatus('dashboard', 'completed', result);
       toast.success('Dashboard generated successfully!');
     } catch (error: any) {
@@ -148,6 +151,14 @@ export const DashboardView: React.FC = () => {
 
   const charts = dashboard.charts || [];
 
+  const handleChartUpdated = (newChart: any) => {
+    if (selectedChartIndex === null || !dashboard) return;
+    const newCharts = [...charts];
+    newCharts[selectedChartIndex] = newChart;
+    setDashboard({ ...dashboard, charts: newCharts });
+    setSelectedChartIndex(null);
+  };
+
   return (
     <div className="min-h-screen bg-gray-50 p-8">
       <div className="max-w-7xl mx-auto">
@@ -203,6 +214,13 @@ export const DashboardView: React.FC = () => {
                 )}
               </button>
               <button
+                onClick={() => setCurrentStep(4)}
+                className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
+              >
+                <FileText className="w-5 h-5" />
+                View Report
+              </button>
+              <button
                 onClick={handleExport}
                 className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
               >
@@ -237,25 +255,40 @@ export const DashboardView: React.FC = () => {
             {charts.map((chart: any, index: number) => (
               <div key={index} className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
                 <h3 className="text-lg font-semibold mb-4 text-gray-800">{chart.title || `Chart ${index + 1}`}</h3>
-                <div className="w-full h-96">
+                <div className="relative w-full min-h-[420px] rounded-lg overflow-visible border-2 border-transparent hover:border-blue-400 hover:shadow-md transition-all">
                   {chart.figure && (
                     <Plot
                       data={chart.figure.data || []}
                       layout={{
                         ...chart.figure.layout,
                         autosize: true,
-                        height: 400,
-                        margin: { l: 50, r: 50, t: 50, b: 50 },
+                        height: 420,
+                        margin: { l: 60, r: 60, t: 60, b: 90 },
                       }}
                       config={{ responsive: true, displayModeBar: true }}
-                      style={{ width: '100%', height: '100%' }}
+                      style={{ width: '100%', minHeight: 420 }}
                     />
                   )}
+                  <div
+                    className="absolute inset-0 cursor-pointer z-10"
+                    onClick={() => setSelectedChartIndex(index)}
+                    title="Click to edit, regenerate, fix or verify this chart"
+                  />
                 </div>
               </div>
             ))}
           </div>
         )}
+
+        <ChartActionModal
+          isOpen={selectedChartIndex !== null}
+          onClose={() => setSelectedChartIndex(null)}
+          chartIndex={selectedChartIndex ?? 0}
+          chartTitle={selectedChartIndex !== null ? (charts[selectedChartIndex]?.title || `Chart ${selectedChartIndex + 1}`) : ''}
+          sessionId={sessionId}
+          tableName={isMultiTable ? selectedTableForDashboard : undefined}
+          onChartUpdated={handleChartUpdated}
+        />
 
         {dashboard.code && (
           <details className="mt-8 bg-gray-50 rounded-lg p-4">

@@ -1,3 +1,4 @@
+import math
 import pandas as pd
 import numpy as np
 from typing import Dict, Any, Optional, List, Tuple
@@ -10,11 +11,14 @@ def convert_numpy_types(obj):
     if isinstance(obj, (np.integer, np.int64, np.int32, np.int16, np.int8)):
         return int(obj)
     elif isinstance(obj, (np.floating, np.float64, np.float32, np.float16)):
-        return float(obj)
+        v = float(obj)
+        return None if (math.isnan(v) or math.isinf(v)) else v
+    elif isinstance(obj, float):
+        return None if (math.isnan(obj) or math.isinf(obj)) else obj
     elif isinstance(obj, np.bool_):
         return bool(obj)
     elif isinstance(obj, np.ndarray):
-        return obj.tolist()
+        return [convert_numpy_types(item) for item in obj.tolist()]
     elif isinstance(obj, pd.Timestamp):
         return obj.isoformat() if pd.notna(obj) else None
     elif hasattr(obj, 'isoformat'):  # Handle datetime objects

@@ -1,21 +1,31 @@
+import math
 import plotly.graph_objects as go
 import plotly.express as px
 import pandas as pd
 import numpy as np
-from typing import Dict, Any, List
+from typing import Dict, Any, List, Optional
 import traceback
 import json
+
+def _sanitize_float(x: float) -> Optional[float]:
+    """Convert float to JSON-compliant value (replace nan/inf with None)."""
+    if math.isnan(x) or math.isinf(x):
+        return None
+    return float(x)
 
 def clean_figure_dict(fig_dict: Any) -> Any:
     """Recursively clean figure dictionary to ensure JSON serialization"""
     if isinstance(fig_dict, (np.integer, np.int64, np.int32, np.int16, np.int8)):
         return int(fig_dict)
     elif isinstance(fig_dict, (np.floating, np.float64, np.float32, np.float16)):
-        return float(fig_dict)
+        v = float(fig_dict)
+        return _sanitize_float(v)
+    elif isinstance(fig_dict, float):
+        return _sanitize_float(fig_dict)
     elif isinstance(fig_dict, np.bool_):
         return bool(fig_dict)
     elif isinstance(fig_dict, np.ndarray):
-        return fig_dict.tolist()
+        return clean_figure_dict(fig_dict.tolist())
     elif isinstance(fig_dict, dict):
         cleaned = {}
         for key, value in fig_dict.items():
@@ -362,7 +372,7 @@ def _safe_create_chart(chart_func, title, chart_type):
                 
                 # Ensure figure has proper layout
                 if hasattr(fig, 'update_layout'):
-                    fig.update_layout(height=400, showlegend=True, template="plotly_white")
+                    fig.update_layout(height=400, showlegend=True, template="plotly_white", margin=dict(b=90, t=60, l=60, r=60))
                 
                 # Convert figure to dict and clean it
                 fig_dict = None
@@ -417,6 +427,55 @@ def _safe_create_chart(chart_func, title, chart_type):
                 "code": code,
                 "error": error_msg
             }
+    
+    @staticmethod
+    def execute_single_chart_code(df: pd.DataFrame, code: str) -> Dict[str, Any]:
+        """Execute code that defines generate_single_chart(df) and returns one chart dict."""
+        exec_globals = {
+            'pd': pd,
+            'px': px,
+            'go': go,
+            'np': np,
+            'df': df,
+            '__builtins__': __builtins__
+        }
+        exec_locals = {}
+        try:
+            available_columns = list(df.columns)
+            fixed_code = DashboardGenerator.fix_generated_code(code, available_columns)
+            exec(fixed_code, exec_globals, exec_locals)
+            if 'generate_single_chart' not in exec_locals:
+                raise ValueError("Generated code must define a 'generate_single_chart' function.")
+            chart = exec_locals['generate_single_chart'](df)
+            if not chart or not isinstance(chart, dict):
+                raise ValueError("generate_single_chart must return a dict with keys: title, figure, type.")
+            # Accept both "figure" and "fig" (AI sometimes returns "fig")
+            fig = chart.get("figure") or chart.get("fig")
+            if fig is None:
+                # If chart has a Plotly figure-like object as the only value, use it
+                for k, v in chart.items():
+                    if v is not None and hasattr(v, 'to_dict') and hasattr(v, 'update_layout'):
+                        fig = v
+                        break
+                if fig is None:
+                    raise ValueError(
+                        "Chart dict must contain a 'figure' or 'fig' key with a Plotly figure. "
+                        f"Got keys: {list(chart.keys())}"
+                    )
+            if hasattr(fig, 'update_layout'):
+                fig.update_layout(height=400, showlegend=True, template="plotly_white", margin=dict(b=90, t=60, l=60, r=60))
+            fig_dict = fig.to_dict() if hasattr(fig, 'to_dict') else None
+            if not fig_dict:
+                raise ValueError("Figure could not be converted to dict.")
+            fig_dict = clean_figure_dict(fig_dict)
+            return {
+                "title": chart.get("title", "Untitled Chart"),
+                "type": chart.get("type", "bar"),
+                "figure": fig_dict,
+                "html": fig.to_html(include_plotlyjs='cdn') if hasattr(fig, 'to_html') else None
+            }
+        except Exception as e:
+            raise Exception(f"Error executing single chart code: {str(e)}")
     
     @staticmethod
     def generate_dashboard(df: pd.DataFrame, agent_code_result: Dict[str, Any]) -> Dict[str, Any]:

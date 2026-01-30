@@ -99,5 +99,35 @@ export const generateDashboard = async (sessionId: string, tableName?: string) =
   return response.data;
 };
 
+export const chartAction = async (
+  sessionId: string,
+  chartIndex: number,
+  action: 'regenerate' | 'fix' | 'verify' | 'custom',
+  userRequest?: string,
+  tableName?: string
+) => {
+  const response = await api.post('/api/chart-action', {
+    session_id: sessionId,
+    table_name: tableName,
+    chart_index: chartIndex,
+    action,
+    user_request: userRequest || '',
+  });
+  return response.data;
+};
+
+export const generateReport = async (
+  charts: { title: string; type: string }[],
+  sessionId?: string,
+  tableName?: string
+) => {
+  const response = await api.post('/api/generate-report', {
+    charts,
+    session_id: sessionId,
+    table_name: tableName,
+  });
+  return response.data;
+};
+
 export default api;
 

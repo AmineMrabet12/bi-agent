@@ -432,6 +432,107 @@ async def generate_dashboard(request: Dict[str, Any]):
             detail=f"Error generating dashboard: {str(e)}\n\nTraceback:\n{error_trace[:500]}"
         )
 
+
+@app.post("/api/chart-action")
+async def chart_action(request: Dict[str, Any]):
+    """Regenerate, fix, verify, or customize a single chart. Returns the new chart to replace at chart_index."""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        chart_index = request.get("chart_index", 0)
+        action = request.get("action", "regenerate")  # regenerate | fix | verify | custom
+        user_request = request.get("user_request", "")
+
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+
+        session_data = data_storage.get(session_id, {})
+        is_multi_table = session_data.get("is_multi_table", False)
+        cleaned_key = f"{session_id}_{table_name}" if is_multi_table else session_id
+
+        if cleaned_key not in cleaned_data_storage:
+            if session_id not in data_storage:
+                raise HTTPException(status_code=404, detail="Session or cleaned data not found.")
+            if is_multi_table and table_name:
+                if table_name == "joined_table":
+                    j = session_data.get("joined_table")
+                    if not j:
+                        raise HTTPException(status_code=404, detail="Joined table not found.")
+                    df_data = j["dataframe"]
+                else:
+                    tables_storage = session_data.get("tables", {})
+                    table_id = f"{session_id}_{table_name}"
+                    if table_id not in tables_storage:
+                        raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found")
+                    df_data = tables_storage[table_id]["dataframe"]
+            else:
+                df_data = session_data["dataframe"]
+            df = pd.DataFrame(df_data)
+        else:
+            df_data = cleaned_data_storage[cleaned_key]["dataframe"]
+            df = pd.DataFrame(df_data)
+
+        cleaned_summary = data_processor.get_data_summary(df)
+        sample_data = df.head(5).to_string()
+        columns = list(df.columns)
+
+        # Get current chart context from stored dashboard if available
+        dashboard_id = f"{cleaned_key}_dashboard"
+        chart_title = "Chart"
+        chart_type = "bar"
+        if dashboard_id in dashboards:
+            charts = dashboards[dashboard_id].get("dashboard", {}).get("charts", [])
+            if 0 <= chart_index < len(charts):
+                chart_title = charts[chart_index].get("title", "Chart")
+                chart_type = charts[chart_index].get("type", "bar")
+
+        code = bi_agent.generate_single_chart_code(
+            cleaned_summary, sample_data, columns,
+            chart_title, chart_type, action, user_request
+        )
+        chart = dashboard_generator.execute_single_chart_code(df, code)
+        return {"chart": chart}
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        raise HTTPException(
+            status_code=500,
+            detail=f"Chart action failed: {str(e)}\n\n{traceback.format_exc()[:500]}"
+        )
+
+
+@app.post("/api/generate-report")
+async def generate_report(request: Dict[str, Any]):
+    """Generate report sections (analysis, insights, explanation) for each chart. Accepts charts metadata from frontend."""
+    try:
+        charts_metadata = request.get("charts", [])
+        if not charts_metadata:
+            # Fallback: get dashboard from backend store if session_id provided
+            session_id = request.get("session_id")
+            table_name = request.get("table_name")
+            if session_id:
+                session_data = data_storage.get(session_id, {})
+                is_multi_table = session_data.get("is_multi_table", False)
+                cleaned_key = f"{session_id}_{table_name}" if is_multi_table else session_id
+                dashboard_id = f"{cleaned_key}_dashboard"
+                if dashboard_id in dashboards:
+                    charts = dashboards[dashboard_id].get("dashboard", {}).get("charts", [])
+                    charts_metadata = [{"title": c.get("title", "Chart"), "type": c.get("type", "bar")} for c in charts]
+            if not charts_metadata:
+                raise HTTPException(status_code=400, detail="No charts provided and no dashboard found.")
+        sections = bi_agent.generate_report_sections(charts_metadata)
+        return {"sections": sections}
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        raise HTTPException(
+            status_code=500,
+            detail=f"Report generation failed: {str(e)}\n\n{traceback.format_exc()[:500]}"
+        )
+
+
 @app.post("/api/test-sql-connection")
 async def test_sql_connection(request: Dict[str, Any]):
     """Test SQL database connection"""
