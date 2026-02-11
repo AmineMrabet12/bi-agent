@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Circle, Loader2, AlertCircle, SkipForward, Database, GitBranch, Sparkles, BarChart3 } from 'lucide-react';
+import { CheckCircle2, Circle, Loader2, AlertCircle, SkipForward, Database, GitBranch, Sparkles, BarChart3, FileText, Activity } from 'lucide-react';
 import { PipelineStep } from '../store/useStore';
 
 interface WorkflowBoxProps {
@@ -8,13 +8,16 @@ interface WorkflowBoxProps {
   index: number;
   onClick: () => void;
   isActive: boolean;
+  totalSteps?: number;
 }
 
 const icons = {
   upload: Database,
+  data_quality: Activity,
   modeling: GitBranch,
   cleaning: Sparkles,
   dashboard: BarChart3,
+  report: FileText,
 };
 
 const statusConfig = {
@@ -50,7 +53,7 @@ const statusConfig = {
   },
 };
 
-export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, isActive }) => {
+export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, isActive, totalSteps = 6 }) => {
   const config = statusConfig[step.status];
   const Icon = icons[step.id as keyof typeof icons] || Circle;
   const StatusIcon = config.icon;
@@ -59,50 +62,46 @@ export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, 
     <motion.div
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ delay: index * 0.1 }}
-      className="relative"
+      transition={{ delay: index * 0.05 }}
+      className="relative w-full flex justify-center"
     >
-      {/* Connection Line */}
-      {index > 0 && (
-        <div className="absolute left-0 top-1/2 -translate-x-full w-16 h-0.5 bg-gray-300" />
-      )}
-      
       <motion.div
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={onClick}
         className={`
-          relative w-48 h-48 rounded-xl border-2 cursor-pointer z-10
+          relative w-full aspect-square max-w-[11rem] min-w-0 rounded-xl border-2 cursor-pointer z-10
           ${config.bgColor}
           ${isActive ? 'ring-4 ring-blue-400 ring-offset-2' : ''}
           transition-all duration-300
-          flex flex-col items-center justify-center gap-3
+          flex flex-col items-center justify-center gap-1 sm:gap-2 p-2
           shadow-lg hover:shadow-xl
+          m-1
         `}
         style={{ pointerEvents: 'auto', cursor: 'pointer' }}
       >
         {/* Status Badge */}
-        <div className="absolute top-2 right-2">
+        <div className="absolute top-1 right-1 sm:top-2 sm:right-2">
           <StatusIcon
-            className={`w-6 h-6 ${config.color} ${config.pulse ? 'animate-spin' : ''}`}
+            className={`w-4 h-4 sm:w-5 sm:h-5 ${config.color} ${config.pulse ? 'animate-spin' : ''}`}
           />
         </div>
 
         {/* Main Icon */}
-        <Icon className="w-16 h-16 text-gray-700" />
+        <Icon className="w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 text-gray-700 flex-shrink-0" />
 
         {/* Step Name */}
-        <h3 className="text-lg font-semibold text-gray-800">{step.name}</h3>
+        <h3 className="text-xs sm:text-sm md:text-base font-semibold text-gray-800 text-center leading-tight line-clamp-2">{step.name}</h3>
 
         {/* Status Text */}
-        <p className="text-sm text-gray-600 capitalize">{step.status.replace('_', ' ')}</p>
+        <p className="text-[10px] sm:text-xs text-gray-600 capitalize truncate w-full text-center">{step.status.replace('_', ' ')}</p>
 
         {/* Success Badge */}
         {step.status === 'completed' && (
           <motion.div
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
-            className="absolute -bottom-3 bg-green-500 text-white px-3 py-1 rounded-full text-xs font-semibold"
+            className="absolute -bottom-2 sm:-bottom-3 bg-green-500 text-white px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold whitespace-nowrap"
           >
             ✓ Success
           </motion.div>
@@ -113,7 +112,7 @@ export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, 
           <motion.div
             initial={{ scale: 0 }}
             animate={{ scale: 1 }}
-            className="absolute -bottom-3 bg-yellow-500 text-white px-3 py-1 rounded-full text-xs font-semibold"
+            className="absolute -bottom-2 sm:-bottom-3 bg-yellow-500 text-white px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold whitespace-nowrap"
           >
             ⏭ Skipped
           </motion.div>

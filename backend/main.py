@@ -10,9 +10,9 @@ import pandas as pd
 import numpy as np
 from dotenv import load_dotenv
 
-from services.data_processor import DataProcessor
+from services.data_processor import DataProcessor, convert_numpy_types
 from services.bi_agent import BIAgent
-from services.dashboard_generator import DashboardGenerator
+from services.dashboard_generator import DashboardGenerator, clean_figure_dict
 from models.schemas import DataSource, CleaningProposal, DashboardResponse
 
 load_dotenv()
@@ -283,6 +283,84 @@ async def apply_cleaning(request: Dict[str, Any]):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error applying cleaning: {str(e)}")
 
+
+def _get_df_from_session(session_id: str, table_name: Optional[str], data_storage: dict, cleaned_data_storage: dict, use_cleaned: bool = False):
+    """Load dataframe from session (single or multi-table). Returns (df, is_multi_table)."""
+    if session_id not in data_storage:
+        raise HTTPException(status_code=404, detail="Session not found")
+    session_data = data_storage[session_id]
+    is_multi_table = session_data.get("is_multi_table", False)
+    if is_multi_table and table_name:
+        cleaned_key = f"{session_id}_{table_name}"
+        if use_cleaned and cleaned_key in cleaned_data_storage:
+            df_data = cleaned_data_storage[cleaned_key]["dataframe"]
+        else:
+            if table_name == "joined_table":
+                joined = session_data.get("joined_table")
+                if not joined:
+                    raise HTTPException(status_code=404, detail="Joined table not found")
+                df_data = joined["dataframe"]
+            else:
+                table_id = f"{session_id}_{table_name}"
+                tables = session_data.get("tables", {})
+                if table_id not in tables:
+                    raise HTTPException(status_code=404, detail=f"Table '{table_name}' not found")
+                df_data = tables[table_id]["dataframe"]
+    else:
+        if use_cleaned and session_id in cleaned_data_storage:
+            df_data = cleaned_data_storage[session_id]["dataframe"]
+        else:
+            df_data = session_data["dataframe"]
+    return pd.DataFrame(df_data), is_multi_table
+
+
+@app.post("/api/data-quality")
+async def get_data_quality(request: Dict[str, Any]):
+    """Get data quality summary (for cards) and AI-generated visualizations via generated code."""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+        session_data = data_storage.get(session_id, {})
+        if session_data.get("is_multi_table") and not table_name:
+            raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+
+        df, is_multi_table = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+        if df.empty:
+            raise HTTPException(status_code=400, detail="No data available")
+
+        summary = data_processor.get_data_summary(df)
+        sample_data = df.head(5).to_string()
+        columns = list(df.columns)
+
+        agent_code_result = bi_agent.generate_data_quality_code(summary, sample_data, columns)
+        result = dashboard_generator.execute_dashboard_code(df, agent_code_result["code"])
+        charts = result.get("charts", [])
+        if not charts and result.get("error"):
+            raise HTTPException(status_code=500, detail=result.get("error", "No data quality charts could be generated"))
+
+        cleaned_charts = []
+        for ch in charts:
+            cleaned_charts.append({
+                "title": ch.get("title", "Chart"),
+                "type": ch.get("type", "bar"),
+                "figure": ch.get("figure"),
+                "html": ch.get("html"),
+            })
+
+        return {
+            "summary": summary,
+            "charts": cleaned_charts,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        raise HTTPException(status_code=500, detail=f"Error generating data quality visuals: {str(e)}\n{traceback.format_exc()[:300]}")
+
+
 @app.post("/api/generate-dashboard")
 async def generate_dashboard(request: Dict[str, Any]):
     """Generate dashboard from cleaned data"""
@@ -430,6 +508,64 @@ async def generate_dashboard(request: Dict[str, Any]):
         raise HTTPException(
             status_code=500, 
             detail=f"Error generating dashboard: {str(e)}\n\nTraceback:\n{error_trace[:500]}"
+        )
+
+
+@app.post("/api/add-dashboard-charts")
+async def add_dashboard_charts(request: Dict[str, Any]):
+    """Generate additional charts for the current dashboard (append to existing)."""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        existing_chart_titles = request.get("existing_chart_titles") or []
+
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+
+        session_data = data_storage.get(session_id, {})
+        is_multi_table = session_data.get("is_multi_table", False)
+        cleaned_key = f"{session_id}_{table_name}" if is_multi_table else session_id
+
+        if cleaned_key not in cleaned_data_storage:
+            if session_id not in data_storage:
+                raise HTTPException(status_code=404, detail="Session or cleaned data not found.")
+            df_data = data_storage[session_id]["dataframe"]
+            df = pd.DataFrame(df_data)
+        else:
+            df_data = cleaned_data_storage[cleaned_key]["dataframe"]
+            df = pd.DataFrame(df_data)
+
+        cleaned_summary = data_processor.get_data_summary(df)
+        sample_data = df.head(5).to_string()
+        columns = list(df.columns)
+
+        agent_code_result = bi_agent.generate_more_dashboard_code(
+            cleaned_summary, sample_data, columns, existing_chart_titles
+        )
+        result = dashboard_generator.execute_dashboard_code(df, agent_code_result["code"])
+
+        new_charts = result.get("charts", [])
+        if not new_charts:
+            error_msg = result.get("error", "No additional charts were generated.")
+            raise HTTPException(status_code=500, detail=error_msg)
+
+        cleaned_new_charts = []
+        for chart in new_charts:
+            cleaned_new_charts.append({
+                "title": chart.get("title", "Untitled Chart"),
+                "type": chart.get("type", "bar"),
+                "figure": chart.get("figure"),
+                "html": chart.get("html"),
+            })
+
+        return {"charts": cleaned_new_charts}
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        raise HTTPException(
+            status_code=500,
+            detail=f"Error adding dashboard charts: {str(e)}\n\n{traceback.format_exc()[:500]}",
         )
 
 
@@ -784,6 +920,50 @@ async def get_dashboard(dashboard_id: str):
         raise HTTPException(status_code=404, detail="Dashboard not found")
     
     return dashboards[dashboard_id]
+
+@app.post("/api/data-meta")
+async def get_data_meta(request: Dict[str, Any]):
+    """Return row count, column count, and estimated RAM (MB) for the session data (for load-all confirmation)."""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+        session_data = data_storage.get(session_id, {})
+        if session_data.get("is_multi_table") and not table_name:
+            raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+        df, _ = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+        row_count = len(df)
+        column_count = len(df.columns)
+        memory_bytes = int(df.memory_usage(deep=True).sum())
+        memory_mb = round(memory_bytes / (1024 * 1024), 2)
+        return {"row_count": row_count, "column_count": column_count, "memory_mb": memory_mb}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/full-data")
+async def get_full_data(request: Dict[str, Any]):
+    """Return full dataset as list of records (for load-all in frontend). Use with caution for large data."""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+        session_data = data_storage.get(session_id, {})
+        if session_data.get("is_multi_table") and not table_name:
+            raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
+        df, _ = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+        records = df.to_dict(orient="records")
+        records = convert_numpy_types(records)
+        return {"rows": records, "columns": list(df.columns)}
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.get("/api/data/{session_id}")
 async def get_data(session_id: str, cleaned: bool = False):

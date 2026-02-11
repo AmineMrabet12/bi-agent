@@ -1,16 +1,60 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { WorkflowBox } from './WorkflowBox';
 import { useStore } from '../store/useStore';
 import { UploadModal } from './UploadModal';
 import { ModelingModal } from './ModelingModal';
+import { DataQualityModal } from './DataQualityModal';
 import { CleaningModal } from './CleaningModal';
 import { DashboardView } from './DashboardView';
 import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
+import { getDataMeta, getFullData } from '../services/api';
 import toast from 'react-hot-toast';
+import { ChevronDown, ChevronUp, Table2, Loader2, Database } from 'lucide-react';
 
 export const Workflow: React.FC = () => {
-  const { steps, currentStep, setCurrentStep, dashboard, dataSummary, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable } = useStore();
+  const { steps, currentStep, setCurrentStep, setErrorPopup, dashboard, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
+  const [showFirst5Rows, setShowFirst5Rows] = useState(false);
+  const [showLoadConfirm, setShowLoadConfirm] = useState(false);
+  const [loadMeta, setLoadMeta] = useState<{ row_count: number; column_count: number; memory_mb: number } | null>(null);
+  const [loadingMeta, setLoadingMeta] = useState(false);
+  const [loadingFull, setLoadingFull] = useState(false);
+
+  const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
+
+  useEffect(() => {
+    setFullTableData(null);
+  }, [selectedTable, setFullTableData]);
+
+  const handleLoadAllClick = async () => {
+    if (!sessionId) return;
+    setLoadingMeta(true);
+    try {
+      const meta = await getDataMeta(sessionId, tableName);
+      setLoadMeta(meta);
+      setShowLoadConfirm(true);
+    } catch (e: any) {
+      setErrorPopup(e.response?.data?.detail || 'Failed to get data size');
+    } finally {
+      setLoadingMeta(false);
+    }
+  };
+
+  const handleConfirmLoad = async () => {
+    if (!sessionId) return;
+    setLoadingFull(true);
+    try {
+      const res = await getFullData(sessionId, tableName);
+      setFullTableData(res.rows || []);
+      setShowLoadConfirm(false);
+      setLoadMeta(null);
+      toast.success(`Loaded ${(res.rows || []).length} rows`);
+    } catch (e: any) {
+      setErrorPopup(e.response?.data?.detail || 'Failed to load full data');
+    } finally {
+      setLoadingFull(false);
+    }
+  };
 
   const handleBoxClick = (index: number) => {
     // If clicking the same box that's already open, close it
@@ -19,33 +63,34 @@ export const Workflow: React.FC = () => {
       return;
     }
     
-    // Don't allow clicking on skipped steps (they're informational only)
-    if (steps[index].status === 'skipped') {
+    // Don't allow clicking on skipped steps (they're informational only), except Data Quality (2) and Clean Data (3) — user can open them to run later
+    if (steps[index].status === 'skipped' && index !== 2 && index !== 3) {
       toast.info(`${steps[index].name} was skipped (not needed for this workflow)`);
       return;
     }
     
     // Always allow clicking on the first step (upload)
     // For other steps, allow if previous is completed/skipped or if it's the current step
-    const prevStepDone = index === 0 || 
-      steps[index - 1].status === 'completed' || 
-      steps[index - 1].status === 'skipped';
+    // Exception: allow opening Dashboard (step 4) even when Cleaning (step 3) is pending — user can skip cleaning and generate dashboard from original data, then come back to clean and regenerate later
+    const prevStepDone = index === 0 ||
+      steps[index - 1].status === 'completed' ||
+      steps[index - 1].status === 'skipped' ||
+      (index === 4 && steps[3].status === 'pending');
     
     if (prevStepDone || index === currentStep) {
       setCurrentStep(index);
     } else {
-      // Show toast message instead of alert
-      toast.error(`Please complete ${steps[index - 1].name} first`);
+      setErrorPopup(`Please complete ${steps[index - 1].name} first`);
     }
   };
 
-  // Show dashboard view when dashboard box is clicked (step 3)
-  if (currentStep === 3) {
+  // Show dashboard view when dashboard box is clicked (step 4)
+  if (currentStep === 4) {
     return <DashboardView />;
   }
 
-  // Show report view when report box is clicked (step 4)
-  if (currentStep === 4) {
+  // Show report view when report box is clicked (step 5)
+  if (currentStep === 5) {
     return <ReportView />;
   }
   
@@ -60,18 +105,150 @@ export const Workflow: React.FC = () => {
           <p className="text-xl text-blue-100">Transform your data into actionable insights</p>
         </div>
 
-        <div className="flex items-center justify-center gap-8 mb-12 flex-wrap">
+        <div
+          className="flex flex-nowrap items-stretch w-full mb-12 overflow-visible"
+          style={{ minWidth: 0 }}
+        >
           {steps.map((step, index) => (
             <React.Fragment key={step.id}>
-              <WorkflowBox
-                step={step}
-                index={index}
-                onClick={() => handleBoxClick(index)}
-                isActive={index === currentStep}
-              />
+              {index > 0 && (
+                <div className="flex-shrink-0 w-4 sm:w-6 flex items-center justify-center py-6">
+                  <div className="w-full h-0.5 bg-white/40 rounded" />
+                </div>
+              )}
+              <div className="flex-1 min-w-0 flex justify-center items-center py-4 px-2 sm:px-3">
+                <WorkflowBox
+                  step={step}
+                  index={index}
+                  onClick={() => handleBoxClick(index)}
+                  isActive={index === currentStep}
+                  totalSteps={steps.length}
+                />
+              </div>
             </React.Fragment>
           ))}
         </div>
+
+        {/* First 5 rows (collapsible) - Show whenever we have sample data (survives reload) */}
+        {(dataSummary || tablesData) && (() => {
+          const first5 = isMultiTable && tablesData && (selectedTable || tableNames[0])
+            ? (tablesData[selectedTable || tableNames[0]]?.sample_data ?? null)
+            : sampleData;
+          if (!first5 || !Array.isArray(first5) || first5.length === 0) return null;
+          const displayData = fullTableData && fullTableData.length > 0 ? fullTableData : first5;
+          const columns = Object.keys(displayData[0] || {});
+          if (columns.length === 0) return null;
+          const isScrollable = fullTableData && fullTableData.length > 5;
+          return (
+            <div className="mt-8 bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setShowFirst5Rows((v) => !v)}
+                className="w-full flex items-center justify-between p-4 text-left hover:bg-white/10 transition-colors"
+              >
+                <span className="flex items-center gap-2 text-white font-semibold">
+                  <Table2 className="w-5 h-5" />
+                  First 5 rows{fullTableData?.length ? ` (${fullTableData.length} total loaded)` : ''}
+                </span>
+                <span className="text-white/80 text-sm">
+                  {showFirst5Rows ? (
+                    <span className="flex items-center gap-1"><ChevronUp className="w-4 h-4" /> Hide</span>
+                  ) : (
+                    <span className="flex items-center gap-1"><ChevronDown className="w-4 h-4" /> Unhide</span>
+                  )}
+                </span>
+              </button>
+              {showFirst5Rows && (
+                <div className="px-4 pb-4 pt-3 mt-1 border-t border-white/10">
+                  {/* Single scrollable table: first 5 when sample, all rows when full data loaded */}
+                  <div className={`rounded-lg border border-white/20 overflow-x-auto bg-white/5 p-0 ${isScrollable ? 'overflow-y-auto max-h-80' : ''}`}>
+                    <table className="w-full text-sm text-left border-collapse">
+                      <thead className={`text-white ${isScrollable ? 'sticky top-0 z-10' : ''}`}>
+                        <tr
+                          className={isScrollable ? 'bg-white/25 shadow-[0_1px_0_0_rgba(255,255,255,0.1)]' : 'bg-white/10'}
+                          style={isScrollable ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' } : undefined}
+                        >
+                          {columns.map((col) => (
+                            <th key={col} className="px-3 py-2 font-semibold whitespace-nowrap">{col}</th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="text-gray-200">
+                        {displayData.map((row: any, i: number) => (
+                          <tr key={i} className="border-t border-white/10 hover:bg-white/5">
+                            {columns.map((col) => (
+                              <td key={col} className="px-3 py-2 whitespace-nowrap max-w-xs truncate" title={String(row[col] ?? '')}>
+                                {row[col] != null ? String(row[col]) : '—'}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {/* Buttons - bottom right, below the table */}
+                  <div className="flex justify-end mt-3">
+                    {!fullTableData?.length ? (
+                      <button
+                        type="button"
+                        onClick={handleLoadAllClick}
+                        disabled={loadingMeta || !sessionId}
+                        className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                      >
+                        {loadingMeta ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
+                        Load all data
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setFullTableData(null)}
+                        className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
+                      >
+                        Show first 5 rows only
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        })()}
+
+        {/* Load all data - confirmation popup */}
+        {showLoadConfirm && loadMeta && (
+          <>
+            <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-[100]" onClick={() => setShowLoadConfirm(false)} />
+            <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 pointer-events-none">
+              <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 pointer-events-auto" onClick={(e) => e.stopPropagation()}>
+                <h3 className="text-lg font-semibold text-gray-800 mb-3">Load full dataset?</h3>
+                <p className="text-gray-600 text-sm mb-4">
+                  Size: <strong>{loadMeta.row_count.toLocaleString()} rows</strong>, <strong>{loadMeta.column_count} columns</strong>.
+                </p>
+                <p className="text-gray-600 text-sm mb-4">
+                  Estimated RAM in browser: <strong>~{loadMeta.memory_mb} MB</strong>. Loading large data may slow down the app.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => { setShowLoadConfirm(false); setLoadMeta(null); }}
+                    className="px-4 py-2 rounded-lg border border-gray-300 text-gray-700 hover:bg-gray-50 font-medium"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleConfirmLoad}
+                    disabled={loadingFull}
+                    className="px-4 py-2 rounded-lg bg-blue-600 text-white hover:bg-blue-700 font-medium disabled:opacity-50 flex items-center gap-2"
+                  >
+                    {loadingFull ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
+                    Continue
+                  </button>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Original Data Summary - Show after upload */}
         {steps[0].status === 'completed' && (dataSummary || tablesData) && (
@@ -85,7 +262,7 @@ export const Workflow: React.FC = () => {
         )}
 
         {/* Cleaned Data Summary - Show after cleaning */}
-        {steps[2].status === 'completed' && (cleanedDataSummary || cleanedTablesData) && (
+        {steps[3].status === 'completed' && (cleanedDataSummary || cleanedTablesData) && (
           <DataSummary 
             summary={cleanedDataSummary} 
             isMultiTable={isMultiTable}
@@ -93,11 +270,13 @@ export const Workflow: React.FC = () => {
             tablesData={cleanedTablesData || undefined}
             title="Cleaned Data Summary"
             isCleaned={true}
+            onReanalyze={() => setCurrentStep(3)}
           />
         )}
 
         {/* Modals */}
         <UploadModal />
+        <DataQualityModal />
         <ModelingModal />
         <CleaningModal />
       </div>

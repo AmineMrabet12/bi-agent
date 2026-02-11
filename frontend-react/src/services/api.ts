@@ -90,11 +90,48 @@ export const applyCleaning = async (sessionId: string, operations: any[], tableN
   return response.data;
 };
 
+export const getDataQuality = async (sessionId: string, tableName?: string) => {
+  const response = await api.post('/api/data-quality', {
+    session_id: sessionId,
+    table_name: tableName,
+  });
+  return response.data;
+};
+
+export const getDataMeta = async (sessionId: string, tableName?: string) => {
+  const response = await api.post('/api/data-meta', {
+    session_id: sessionId,
+    table_name: tableName,
+  });
+  return response.data;
+};
+
+export const getFullData = async (sessionId: string, tableName?: string) => {
+  const response = await api.post('/api/full-data', {
+    session_id: sessionId,
+    table_name: tableName,
+  });
+  return response.data;
+};
+
 // Dashboard APIs
 export const generateDashboard = async (sessionId: string, tableName?: string) => {
   const response = await api.post('/api/generate-dashboard', {
     session_id: sessionId,
     table_name: tableName,
+  });
+  return response.data;
+};
+
+export const addDashboardCharts = async (
+  sessionId: string,
+  existingChartTitles: string[],
+  tableName?: string
+) => {
+  const response = await api.post('/api/add-dashboard-charts', {
+    session_id: sessionId,
+    table_name: tableName,
+    existing_chart_titles: existingChartTitles,
   });
   return response.data;
 };

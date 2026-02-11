@@ -22,6 +22,8 @@ export const ReportView: React.FC = () => {
     reportDashboardKey,
     setReportCache,
     clearReportCache,
+    updateStepStatus,
+    setErrorPopup,
   } = useStore();
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
@@ -31,6 +33,7 @@ export const ReportView: React.FC = () => {
 
   const doFetchReport = (onSuccess?: () => void) => {
     if (!dashboard || !charts.length) return;
+    updateStepStatus('report', 'in_progress');
     generateReport(
       charts.map((c: any) => ({ title: c.title || 'Chart', type: c.type || 'bar' })),
       sessionId || undefined,
@@ -39,12 +42,15 @@ export const ReportView: React.FC = () => {
       .then((res) => {
         if (res.sections) {
           setReportCache(res.sections, currentDashboardKey);
+          updateStepStatus('report', 'completed');
           onSuccess?.();
         }
       })
       .catch((err) => {
-        toast.error(err.response?.data?.detail || 'Failed to generate report');
+        const msg = err.response?.data?.detail || 'Failed to generate report';
+        setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
         clearReportCache();
+        updateStepStatus('report', 'error');
       })
       .finally(() => {
         setLoading(false);
@@ -60,6 +66,7 @@ export const ReportView: React.FC = () => {
     const useCache = reportSections && reportDashboardKey === currentDashboardKey;
     if (useCache) {
       setLoading(false);
+      updateStepStatus('report', 'completed');
       return;
     }
     setLoading(true);
@@ -87,7 +94,7 @@ export const ReportView: React.FC = () => {
             <h2 className="text-xl font-bold text-gray-800 mb-2">No dashboard yet</h2>
             <p className="text-gray-600 mb-4">Generate a dashboard first, then open the Report.</p>
             <button
-              onClick={() => setCurrentStep(3)}
+              onClick={() => setCurrentStep(4)}
               className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
             >
               Go to Dashboard
@@ -125,7 +132,7 @@ export const ReportView: React.FC = () => {
               Back to Workflow
             </button>
             <button
-              onClick={() => setCurrentStep(3)}
+              onClick={() => setCurrentStep(4)}
               className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
             >
               <BarChart3 className="w-5 h-5" />

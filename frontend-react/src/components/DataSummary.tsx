@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Database, Columns, AlertCircle, Copy, TrendingUp } from 'lucide-react';
+import { Database, Columns, AlertCircle, Copy, TrendingUp, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useStore } from '../store/useStore';
 
@@ -10,9 +10,10 @@ interface DataSummaryProps {
   tablesData?: Record<string, any>; // For multi-table: { tableName: { summary, ... } }
   title?: string; // Custom title for the summary
   isCleaned?: boolean; // Whether this is the cleaned data summary
+  onReanalyze?: () => void; // When set, show "Re-analyze for cleaning" button (used for cleaned summary)
 }
 
-export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable, tableName, tablesData, title = 'Data Summary', isCleaned = false }) => {
+export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable, tableName, tablesData, title = 'Data Summary', isCleaned = false, onReanalyze }) => {
   const { tableNames, selectedTable, setSelectedTable } = useStore();
   const [selectedTableForSummary, setSelectedTableForSummary] = useState(selectedTable || tableNames[0] || '');
   
@@ -104,22 +105,33 @@ export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable,
             </span>
           )}
         </div>
-        {isMultiTable && tableNames && tableNames.length > 1 && (
-          <select
-            value={selectedTableForSummary}
-            onChange={(e) => {
-              setSelectedTableForSummary(e.target.value);
-              setSelectedTable(e.target.value);
-            }}
-            className="bg-white/20 text-white border border-white/30 rounded-lg px-4 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-white/50"
-          >
-            {tableNames.map((name) => (
-              <option key={name} value={name} className="text-gray-800">
-                {name}
-              </option>
-            ))}
-          </select>
-        )}
+        <div className="flex items-center gap-3">
+          {isMultiTable && tableNames && tableNames.length > 1 && (
+            <select
+              value={selectedTableForSummary}
+              onChange={(e) => {
+                setSelectedTableForSummary(e.target.value);
+                setSelectedTable(e.target.value);
+              }}
+              className="bg-white/20 text-white border border-white/30 rounded-lg px-4 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-white/50"
+            >
+              {tableNames.map((name) => (
+                <option key={name} value={name} className="text-gray-800">
+                  {name}
+                </option>
+              ))}
+            </select>
+          )}
+          {isCleaned && onReanalyze && (
+            <button
+              onClick={onReanalyze}
+              className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-4 py-2 text-sm font-semibold transition-colors"
+            >
+              <Sparkles className="w-4 h-4" />
+              Re-analyze for cleaning
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

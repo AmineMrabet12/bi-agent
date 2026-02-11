@@ -6,7 +6,7 @@ import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
 
 export const CleaningModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, updateStepStatus, currentStep, setCurrentStep, cleanedDataSummary, cleanedTablesData } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, updateStepStatus, currentStep, setCurrentStep, cleanedDataSummary, cleanedTablesData, setErrorPopup } = useStore();
   const [loading, setLoading] = useState(false);
   const [analysis, setAnalysis] = useState<any>(null);
   const [selectedOperations, setSelectedOperations] = useState<string[]>([]);
@@ -15,7 +15,7 @@ export const CleaningModal: React.FC = () => {
   const [useCleanedData, setUseCleanedData] = useState(false);
   const [isAnalyzingCleaned, setIsAnalyzingCleaned] = useState(false);
 
-  const isOpen = currentStep === 2;
+  const isOpen = currentStep === 3;
   
   // Check if cleaned data exists
   const hasCleanedData = isMultiTable 
@@ -41,7 +41,7 @@ export const CleaningModal: React.FC = () => {
 
   const handleAnalyze = async () => {
     if (!sessionId) {
-      toast.error('No session found');
+      setErrorPopup('No session found');
       return;
     }
 
@@ -49,7 +49,7 @@ export const CleaningModal: React.FC = () => {
     const shouldUseCleaned = useCleanedData && hasCleanedData;
     
     if (shouldUseCleaned && !hasCleanedData) {
-      toast.error('No cleaned data found. Please apply cleaning operations first.');
+      setErrorPopup('No cleaned data found. Please apply cleaning operations first.');
       return;
     }
 
@@ -63,7 +63,8 @@ export const CleaningModal: React.FC = () => {
       setAnalysis(result.proposal);
       toast.success(`Analysis complete! (${shouldUseCleaned ? 'Cleaned data' : 'Original data'})`);
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Failed to analyze data');
+      const msg = error.response?.data?.detail || 'Failed to analyze data';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
       updateStepStatus('cleaning', 'error');
     } finally {
       setLoading(false);
@@ -72,7 +73,7 @@ export const CleaningModal: React.FC = () => {
 
   const handleApplyCleaning = async () => {
     if (!sessionId || !analysis) {
-      toast.error('Please analyze data first');
+      setErrorPopup('Please analyze data first');
       return;
     }
 
@@ -85,7 +86,7 @@ export const CleaningModal: React.FC = () => {
       );
 
       if (operations.length === 0) {
-        toast.error('Please select at least one cleaning operation');
+        setErrorPopup('Please select at least one cleaning operation');
         setApplying(false);
         return;
       }
@@ -123,7 +124,8 @@ export const CleaningModal: React.FC = () => {
       setUseCleanedData(true); // Set to analyze cleaned data next time
       // Don't close modal - allow user to re-analyze cleaned data
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Failed to apply cleaning');
+      const msg = error.response?.data?.detail || 'Failed to apply cleaning';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setApplying(false);
     }
@@ -188,7 +190,7 @@ export const CleaningModal: React.FC = () => {
                     className="w-4 h-4"
                   />
                   <span className="text-sm font-medium text-blue-800">
-                    Analyze cleaned data (instead of original data)
+                    Check cleaned data (instead of original data)
                   </span>
                 </label>
                 <p className="text-xs text-blue-600 mt-1 ml-6">
@@ -340,7 +342,7 @@ export const CleaningModal: React.FC = () => {
                     className="w-4 h-4"
                   />
                   <span className="text-sm font-medium text-blue-800">
-                    Analyze cleaned data (instead of original data)
+                    Check cleaned data (instead of original data)
                   </span>
                 </label>
               </div>

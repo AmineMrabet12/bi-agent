@@ -1,11 +1,13 @@
 import React from 'react';
 import { Toaster } from 'react-hot-toast';
 import { Workflow } from './components/Workflow';
+import { ErrorPopup } from './components/ErrorPopup';
 
 function App() {
   return (
     <>
       <Workflow />
+      <ErrorPopup />
       <Toaster
         position="top-right"
         toastOptions={{

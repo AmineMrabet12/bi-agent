@@ -6,7 +6,7 @@ import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
 
 export const ModelingModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, updateStepStatus, setJoinedTable, currentStep, setCurrentStep } = useStore();
+  const { sessionId, tableNames, isMultiTable, updateStepStatus, setJoinedTable, currentStep, setCurrentStep, setErrorPopup } = useStore();
   const [schemas, setSchemas] = useState<Record<string, Record<string, string>>>({});
   const [loadingSchemas, setLoadingSchemas] = useState(false);
   const [joinConfig, setJoinConfig] = useState<any[]>([]);
@@ -30,7 +30,7 @@ export const ModelingModal: React.FC = () => {
       toast.info('Please enter column names manually');
       setLoadingSchemas(false);
     } catch (error: any) {
-      toast.error('Failed to load schemas');
+      setErrorPopup('Failed to load schemas');
       setLoadingSchemas(false);
     }
   };
@@ -61,14 +61,14 @@ export const ModelingModal: React.FC = () => {
 
   const handleExecuteJoin = async () => {
     if (!sessionId) {
-      toast.error('No session found');
+      setErrorPopup('No session found');
       return;
     }
 
     // Validate
     for (const join of joinConfig) {
       if (!join.left_key || !join.right_key) {
-        toast.error('Please specify join keys for all operations');
+        setErrorPopup('Please specify join keys for all operations');
         return;
       }
     }
@@ -81,7 +81,8 @@ export const ModelingModal: React.FC = () => {
       toast.success('Tables joined successfully!');
       setCurrentStep(-1); // Close modal
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Failed to join tables');
+      const msg = error.response?.data?.detail || 'Failed to join tables';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
       updateStepStatus('modeling', 'error');
     } finally {
       setLoading(false);

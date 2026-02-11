@@ -6,7 +6,7 @@ import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
 
 export const UploadModal: React.FC = () => {
-  const { currentStep, setSessionId, updateStepStatus, setMultiTable, setCurrentStep } = useStore();
+  const { currentStep, setSessionId, updateStepStatus, setMultiTable, setCurrentStep, setErrorPopup, setSampleData } = useStore();
   const isOpen = currentStep === 0;
   const onClose = () => {
     // Close the modal by setting currentStep to -1 (no step selected)
@@ -34,7 +34,7 @@ export const UploadModal: React.FC = () => {
 
   const handleFileUpload = async () => {
     if (!file) {
-      toast.error('Please select a file');
+      setErrorPopup('Please select a file');
       return;
     }
 
@@ -44,11 +44,13 @@ export const UploadModal: React.FC = () => {
       setSessionId(result.session_id);
       updateStepStatus('upload', 'completed', result);
       
-      // Store data summary
+      // Store data summary and first 5 rows (single table)
       if (result.summary) {
         useStore.getState().setDataSummary(result.summary);
       }
-      
+      if (result.sample_data && !result.is_multi_table) {
+        setSampleData(result.sample_data);
+      }
       if (result.is_multi_table) {
         setMultiTable(true, result.table_names || []);
       } else {
@@ -60,7 +62,8 @@ export const UploadModal: React.FC = () => {
       // Move to next step (cleaning) or close modal
       setCurrentStep(-1);
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Failed to upload file');
+      const msg = error.response?.data?.detail || 'Failed to upload file';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
       updateStepStatus('upload', 'error');
     } finally {
       setLoading(false);
@@ -97,7 +100,8 @@ export const UploadModal: React.FC = () => {
       setConnectionTested(true);
       toast.success('Connection successful!');
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Connection failed');
+      const msg = error.response?.data?.detail || 'Connection failed';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setLoading(false);
     }
@@ -105,7 +109,7 @@ export const UploadModal: React.FC = () => {
 
   const handleLoadTables = async () => {
     if (!selectedDatabase) {
-      toast.error('Please select a database');
+      setErrorPopup('Please select a database');
       return;
     }
 
@@ -115,7 +119,8 @@ export const UploadModal: React.FC = () => {
       setTables(result.tables || []);
       toast.success('Tables loaded!');
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Failed to load tables');
+      const msg = error.response?.data?.detail || 'Failed to load tables';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
     } finally {
       setLoading(false);
     }
@@ -123,7 +128,7 @@ export const UploadModal: React.FC = () => {
 
   const handleSqlUpload = async () => {
     if (!selectedDatabase || selectedTables.length === 0) {
-      toast.error('Please select database and tables');
+      setErrorPopup('Please select database and tables');
       return;
     }
 
@@ -159,6 +164,7 @@ export const UploadModal: React.FC = () => {
       
       if (result.is_multi_table) {
         setMultiTable(true, result.table_names || []);
+        useStore.getState().setSampleData(null);
         // If only one table, skip modeling
         if ((result.table_names || []).length < 2) {
           updateStepStatus('modeling', 'skipped');
@@ -172,7 +178,8 @@ export const UploadModal: React.FC = () => {
       // Move to next step (cleaning) or close modal
       setCurrentStep(-1);
     } catch (error: any) {
-      toast.error(error.response?.data?.detail || 'Failed to load tables');
+      const msg = error.response?.data?.detail || 'Failed to load tables';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
       updateStepStatus('upload', 'error');
     } finally {
       setLoading(false);

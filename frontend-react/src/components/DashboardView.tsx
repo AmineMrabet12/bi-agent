@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import Plot from 'react-plotly.js';
-import { BarChart3, Loader2, Download, ArrowLeft, RefreshCw, FileText } from 'lucide-react';
-import { generateDashboard } from '../services/api';
+import { BarChart3, Loader2, Download, ArrowLeft, RefreshCw, FileText, PlusCircle } from 'lucide-react';
+import { generateDashboard, addDashboardCharts } from '../services/api';
 import { useStore } from '../store/useStore';
 import { ChartActionModal } from './ChartActionModal';
 import toast from 'react-hot-toast';
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboard, setDashboard, updateStepStatus, setCurrentStep, clearReportCache } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboard, setDashboard, updateStepStatus, setCurrentStep, clearReportCache, setErrorPopup } = useStore();
   const [loading, setLoading] = useState(false);
+  const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
   const [selectedTableForDashboard, setSelectedTableForDashboard] = useState(selectedTable || tableNames[0] || '');
   const [selectedChartIndex, setSelectedChartIndex] = useState<number | null>(null);
 
@@ -27,12 +28,13 @@ export const DashboardView: React.FC = () => {
     console.log('handleGenerateDashboard called', { sessionId, isMultiTable, selectedTableForDashboard });
     
     if (!sessionId) {
-      toast.error('No session found. Please upload data first.');
+      setErrorPopup('No session found. Please upload data first.');
       return;
     }
 
     setLoading(true);
     updateStepStatus('dashboard', 'in_progress');
+    updateStepStatus('cleaning', 'skipped');
 
     try {
       const tableName = isMultiTable ? selectedTableForDashboard : undefined;
@@ -44,14 +46,37 @@ export const DashboardView: React.FC = () => {
       setDashboard(result);
       clearReportCache();
       updateStepStatus('dashboard', 'completed', result);
+      updateStepStatus('cleaning', 'skipped');
       toast.success('Dashboard generated successfully!');
     } catch (error: any) {
       console.error('Error generating dashboard', error);
       const errorMessage = error.response?.data?.detail || error.message || 'Failed to generate dashboard';
-      toast.error(errorMessage);
+      setErrorPopup(typeof errorMessage === 'string' ? errorMessage : JSON.stringify(errorMessage));
       updateStepStatus('dashboard', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleAddMoreCharts = async () => {
+    if (!sessionId || !dashboard?.charts?.length) return;
+    setLoadingMoreCharts(true);
+    try {
+      const existingTitles = dashboard.charts.map((c: any) => c.title || '');
+      const tableName = isMultiTable ? selectedTableForDashboard : undefined;
+      const res = await addDashboardCharts(sessionId, existingTitles, tableName);
+      if (res.charts?.length) {
+        setDashboard({ ...dashboard, charts: [...dashboard.charts, ...res.charts] });
+        clearReportCache();
+        toast.success(`Added ${res.charts.length} new chart(s) to the dashboard.`);
+      } else {
+        setErrorPopup('No additional charts were generated.');
+      }
+    } catch (error: any) {
+      const msg = error.response?.data?.detail || error.message || 'Failed to add more charts';
+      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } finally {
+      setLoadingMoreCharts(false);
     }
   };
 
@@ -214,7 +239,7 @@ export const DashboardView: React.FC = () => {
                 )}
               </button>
               <button
-                onClick={() => setCurrentStep(4)}
+                onClick={() => setCurrentStep(5)}
                 className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
               >
                 <FileText className="w-5 h-5" />
@@ -230,20 +255,6 @@ export const DashboardView: React.FC = () => {
             </div>
           )}
         </div>
-
-        {dashboard.insights && dashboard.insights.length > 0 && (
-          <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 mb-8">
-            <h2 className="text-xl font-semibold text-blue-900 mb-4">Key Insights</h2>
-            <ul className="space-y-2">
-              {dashboard.insights.map((insight: string, index: number) => (
-                <li key={index} className="text-blue-800 flex items-start gap-2">
-                  <span className="text-blue-500">•</span>
-                  <span>{insight}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
 
         {charts.length === 0 ? (
           <div className="text-center py-12 bg-white rounded-lg border border-gray-200">
@@ -289,6 +300,40 @@ export const DashboardView: React.FC = () => {
           tableName={isMultiTable ? selectedTableForDashboard : undefined}
           onChartUpdated={handleChartUpdated}
         />
+
+        <div className="mt-8 flex justify-center">
+          <button
+            onClick={handleAddMoreCharts}
+            disabled={loadingMoreCharts || !sessionId || !charts.length}
+            className="flex items-center gap-2 bg-amber-500 hover:bg-amber-600 text-white font-semibold px-6 py-3 rounded-lg shadow-md transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loadingMoreCharts ? (
+              <>
+                <Loader2 className="w-5 h-5 animate-spin" />
+                Generating more charts...
+              </>
+            ) : (
+              <>
+                <PlusCircle className="w-5 h-5" />
+                Generate more charts
+              </>
+            )}
+          </button>
+        </div>
+
+        {dashboard.insights && dashboard.insights.length > 0 && (
+          <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-6">
+            <h2 className="text-xl font-semibold text-blue-900 mb-4">Key Insights</h2>
+            <ul className="space-y-2">
+              {dashboard.insights.map((insight: string, index: number) => (
+                <li key={index} className="text-blue-800 flex items-start gap-2">
+                  <span className="text-blue-500">•</span>
+                  <span>{insight}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {dashboard.code && (
           <details className="mt-8 bg-gray-50 rounded-lg p-4">

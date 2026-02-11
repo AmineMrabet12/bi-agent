@@ -246,6 +246,130 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         
         except Exception as e:
             raise Exception(f"Error in dashboard code generation: {str(e)}")
+
+    def generate_data_quality_code(
+        self,
+        data_summary: Dict[str, Any],
+        sample_data: str,
+        columns: List[str],
+    ) -> Dict[str, Any]:
+        """Generate Python code for data quality visualizations that prove data is trustworthy (completeness, validity, consistency, anomalies)."""
+        prompt = (
+            "You are a Data Quality Analyst. Write Python code that defines generate_charts(df) and returns a list of dicts. "
+            "Each dict MUST have: 'title' (string), 'figure' (Plotly figure), 'type' (string e.g. 'bar','box','indicator').\n\n"
+            "Data Summary:\n"
+            f"{json.dumps(data_summary, indent=2)}\n\n"
+            "Available Columns (use ONLY these names):\n"
+            f"{columns}\n\n"
+            "Sample (first 5 rows):\n"
+            f"{sample_data}\n\n"
+            "--- CHECKLIST: YOU MUST INCLUDE THESE CHARTS (one by one, in code) ---\n\n"
+            "CHART 1 - Missing % per column (REQUIRED only if there are missing values)\n"
+            "  SKIP this chart entirely if df.isnull().sum().sum() == 0 (no missing values). Otherwise: missing_pct = (df.isnull().sum() / len(df) * 100); x=column names, y=missing_pct. Bar chart with go.Bar or px.bar. "
+            "Title: 'Missing values by column (%)'. Rotate x labels -45. Add text on bars showing the percentage.\n\n"
+            "CHART 2 - Overall completeness KPI (REQUIRED)\n"
+            "  completeness_pct = (1 - df.isnull().sum().sum() / (df.size)) * 100. Use go.Figure with go.Indicator(mode='gauge+number', value=completeness_pct, number={'suffix': '%'}, title={'text': 'Dataset completeness %'}, gauge={'axis': {'range': [0, 100]}, 'bar': {'color': 'green'}}). "
+            "Title: 'Overall completeness'.\n\n"
+            "CHART 3 - Duplicates (REQUIRED)\n"
+            "  n_dup = df.duplicated().sum(); n_uniq = len(df) - n_dup. Bar chart with two bars: 'Duplicates' and 'Unique rows', heights [n_dup, n_uniq]. "
+            "Title: 'Duplicate vs unique rows'. Use colors: coral for Duplicates, steelblue for Unique.\n\n"
+            "CHART 4 - Duplicate % KPI (REQUIRED)\n"
+            "  dup_pct = (df.duplicated().sum() / len(df)) * 100. Use go.Indicator(mode='gauge+number', value=dup_pct, number={'suffix': '%'}, title={'text': 'Duplicate records %'}, gauge={'axis': {'range': [0, 100]}}). "
+            "Title: 'Duplicate records %'.\n\n"
+            "CHART 5 - Boxplot for numeric columns (REQUIRED if df has numeric columns)\n"
+            "  For each numeric column (df.select_dtypes(include=[np.number]).columns), create ONE box plot: px.box(df, y=col_name) or go.Box(y=df[col_name]). "
+            "If multiple numeric columns, either one figure with multiple box traces (go.Figure add_trace for each) or one box per column in separate charts. Title: 'Outliers: <column name>' or 'Numeric ranges and outliers'.\n\n"
+            "CHART 6 - Data Quality Radar (REQUIRED)\n"
+            "  Compute: completeness = (1 - df.isnull().sum().sum()/df.size)*100; uniqueness = (1 - df.duplicated().sum()/len(df))*100; set validity and consistency to 100 or derive if possible. "
+            "Use go.Figure(data=go.Scatterpolar(r=[completeness, uniqueness, validity, consistency], theta=['Completeness','Uniqueness','Validity','Consistency'], fill='toself')). "
+            "Layout: polar=dict(radialaxis=dict(visible=True, range=[0, 100])). Title: 'Data quality score'.\n\n"
+            "CHART 7 - Null heatmap (REQUIRED only if df has fewer than 500 rows AND df.isnull().sum().sum() > 0)\n"
+            "  SKIP if no missing values. Otherwise: take first min(200, len(df)) rows. z = df.head(200).isnull().astype(int).T.values; x = list(range(z.shape[1])); y = list(df.columns). "
+            "go.Figure(data=go.Heatmap(z=z, x=x, y=y, colorscale=[[0,'white'],[1,'coral']])). Title: 'Where missing values occur (rows x columns)'.\n\n"
+            "CHART 8 - Histogram for first numeric column (REQUIRED if numeric columns exist)\n"
+            "  col = df.select_dtypes(include=[np.number]).columns[0]; px.histogram(df, x=col, nbins=30, title=f'Distribution of {{col}} (validity check)').\n\n"
+            "CHART 9 - Row count over time (REQUIRED only if df has at least one datetime column)\n"
+            "  Pick first datetime column; df[col] = pd.to_datetime(df[col], errors='coerce'); daily = df.groupby(df[col].dt.date).size().reset_index(name='count'); px.line(daily, x=col, y='count', title='Row count over time').\n\n"
+            "--- CODE STRUCTURE ---\n"
+            "def generate_charts(df):\n"
+            "  charts = []\n"
+            "  # For each chart above, use try/except and append: charts.append({'title': '...', 'figure': fig, 'type': 'bar'})\n"
+            "  return charts\n\n"
+            "RULES: Use only pandas, plotly.express as px, plotly.graph_objects as go, numpy as np. Use column names from the list only. "
+            "After groupby().size() use .reset_index(name='count'). Wrap each chart in try/except; on failure continue. "
+            "Every figure: fig.update_layout(template='plotly_white', height=350 or 400, margin=dict(b=80)). "
+            "Respond with VALID PYTHON CODE ONLY (no markdown, no explanation).\n"
+        )
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You output only Python code. You define generate_charts(df) that returns a list of dicts with keys title, figure, type. You MUST create: (1) bar chart missing % per column ONLY IF df has any missing values (skip if total missing is 0), (2) gauge overall completeness, (3) bar duplicate vs unique, (4) gauge duplicate %, (5) boxplot numerics, (6) radar data quality score, (7) heatmap of nulls ONLY IF rows<500 AND there are missing values, (8) histogram first numeric, (9) line row count over time if datetime column exists. No explanations, only code."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.3,
+            )
+            code = response.choices[0].message.content.strip()
+            if code.startswith("```python"):
+                code = code[9:]
+            elif code.startswith("```"):
+                code = code[3:]
+            if code.endswith("```"):
+                code = code[:-3]
+            code = code.strip()
+            return {"code": code, "columns": columns, "summary": data_summary}
+        except Exception as e:
+            raise Exception(f"Error generating data quality code: {str(e)}")
+
+    def generate_more_dashboard_code(
+        self,
+        cleaned_data_summary: Dict[str, Any],
+        sample_data: str,
+        columns: List[str],
+        existing_chart_titles: List[str],
+    ) -> Dict[str, Any]:
+        """Generate Python code for ADDITIONAL dashboard charts (different from existing ones)."""
+        existing_titles_str = ", ".join(f'"{t}"' for t in existing_chart_titles) if existing_chart_titles else "(none yet)"
+        prompt = (
+            "You are an expert Business Intelligence Dashboard Developer. The user already has a dashboard with these chart titles:\n"
+            f"[{existing_titles_str}]\n\n"
+            "Based on the same cleaned data, write Python code to create 3-6 ADDITIONAL charts that are DIFFERENT from the above.\n"
+            "Do NOT duplicate or closely repeat the same visualizations or metrics. Choose new angles, different dimensions, and new chart types.\n\n"
+            "Cleaned Data Summary:\n"
+            f"{json.dumps(cleaned_data_summary, indent=2)}\n\n"
+            "Available Columns:\n"
+            f"{columns}\n\n"
+            "Sample Data (first 5 rows):\n"
+            f"{sample_data}\n\n"
+            "REQUIREMENTS:\n"
+            "- Define a function generate_charts(df) that returns a list of dicts (same format as before).\n"
+            "- Each dict: title (string), figure (Plotly figure), type (string).\n"
+            "- Generate 3-6 new, diverse charts that complement the existing dashboard.\n"
+            "- Use only the columns listed. After groupby().size() use .reset_index(name='count'); for other aggregations use .reset_index().\n"
+            "- Libraries in scope: pandas as pd, plotly.express as px, plotly.graph_objects as go, numpy as np.\n"
+            "- Wrap each chart in try/except and append to list; skip on failure.\n"
+            "Respond with VALID PYTHON CODE ONLY (no markdown).\n"
+        )
+        try:
+            response = self.client.chat.completions.create(
+                model=self.model,
+                messages=[
+                    {"role": "system", "content": "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. You create only additional, non-duplicate visualizations."},
+                    {"role": "user", "content": prompt}
+                ],
+                temperature=0.7,
+            )
+            code = response.choices[0].message.content.strip()
+            if code.startswith("```python"):
+                code = code[9:]
+            elif code.startswith("```"):
+                code = code[3:]
+            if code.endswith("```"):
+                code = code[:-3]
+            code = code.strip()
+            return {"code": code, "columns": columns, "summary": cleaned_data_summary}
+        except Exception as e:
+            raise Exception(f"Error generating more dashboard code: {str(e)}")
     
     def generate_single_chart_code(
         self,

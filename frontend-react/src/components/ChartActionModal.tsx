@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Modal } from './Modal';
 import { RefreshCw, Wrench, CheckCircle2, Send, Loader2 } from 'lucide-react';
 import { chartAction } from '../services/api';
+import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
 
 interface ChartActionModalProps {
@@ -23,17 +24,18 @@ export const ChartActionModal: React.FC<ChartActionModalProps> = ({
   tableName,
   onChartUpdated,
 }) => {
+  const { setErrorPopup } = useStore();
   const [userRequest, setUserRequest] = useState('');
   const [loading, setLoading] = useState(false);
 
   const handleAction = async (action: 'regenerate' | 'fix' | 'verify' | 'custom') => {
     if (!sessionId) {
-      toast.error('No session found.');
+      setErrorPopup('No session found.');
       return;
     }
     const request = action === 'custom' ? userRequest : undefined;
     if (action === 'custom' && !userRequest.trim()) {
-      toast.error('Please enter your request.');
+      setErrorPopup('Please enter your request.');
       return;
     }
     setLoading(true);
@@ -46,11 +48,11 @@ export const ChartActionModal: React.FC<ChartActionModalProps> = ({
         setUserRequest('');
         onClose();
       } else {
-        toast.error('No chart returned.');
+        setErrorPopup('No chart returned.');
       }
     } catch (error: any) {
       const msg = error.response?.data?.detail || error.message || 'Action failed';
-      toast.error(typeof msg === 'string' ? msg : 'Action failed');
+      setErrorPopup(typeof msg === 'string' ? msg : 'Action failed');
     } finally {
       setLoading(false);
     }
