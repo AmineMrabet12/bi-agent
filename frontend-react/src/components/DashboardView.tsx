@@ -7,22 +7,39 @@ import { ChartActionModal } from './ChartActionModal';
 import toast from 'react-hot-toast';
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboard, setDashboard, updateStepStatus, setCurrentStep, clearReportCache, setErrorPopup } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, clearReportCache, setErrorPopup, setSelectedTable } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
   const [selectedTableForDashboard, setSelectedTableForDashboard] = useState(selectedTable || tableNames[0] || '');
   const [selectedChartIndex, setSelectedChartIndex] = useState<number | null>(null);
 
+  // Sync internal state with store's selectedTable
+  useEffect(() => {
+    if (selectedTable) {
+      setSelectedTableForDashboard(selectedTable);
+    } else if (tableNames.length > 0 && !selectedTableForDashboard) {
+      setSelectedTableForDashboard(tableNames[0]);
+    }
+  }, [selectedTable, tableNames]);
+
+  // When dropdown changes, update global selected table too
+  const handleTableChange = (newName: string) => {
+    setSelectedTableForDashboard(newName);
+    setSelectedTable(newName);
+  };
+
+  const currentDashboard = dashboards?.[selectedTableForDashboard];
+
   // Debug logging
   useEffect(() => {
     console.log('DashboardView rendered', {
       sessionId,
-      dashboard: !!dashboard,
+      hasDashboard: !!currentDashboard,
       isMultiTable,
       tableNames,
       selectedTableForDashboard
     });
-  }, [sessionId, dashboard, isMultiTable, tableNames, selectedTableForDashboard]);
+  }, [sessionId, currentDashboard, isMultiTable, tableNames, selectedTableForDashboard]);
 
   const handleGenerateDashboard = async () => {
     console.log('handleGenerateDashboard called', { sessionId, isMultiTable, selectedTableForDashboard });
@@ -34,7 +51,7 @@ export const DashboardView: React.FC = () => {
 
     setLoading(true);
     updateStepStatus('dashboard', 'in_progress');
-    updateStepStatus('cleaning', 'skipped');
+    // updateStepStatus('cleaning', 'skipped'); // Don't force skip cleaning, user might want to go back
 
     try {
       const tableName = isMultiTable ? selectedTableForDashboard : undefined;
@@ -43,10 +60,9 @@ export const DashboardView: React.FC = () => {
       const result = await generateDashboard(sessionId, tableName);
       console.log('Dashboard generated successfully', result);
 
-      setDashboard(result);
-      clearReportCache();
+      setDashboard(result, tableName); // Pass tableName to persist
+      // clearReportCache(); // Only clear report for this table if we had one? handled by setReportCache updates?
       updateStepStatus('dashboard', 'completed', result);
-      updateStepStatus('cleaning', 'skipped');
       toast.success('Dashboard generated successfully!');
     } catch (error: any) {
       console.error('Error generating dashboard', error);
@@ -59,15 +75,15 @@ export const DashboardView: React.FC = () => {
   };
 
   const handleAddMoreCharts = async () => {
-    if (!sessionId || !dashboard?.charts?.length) return;
+    if (!sessionId || !currentDashboard?.charts?.length) return;
     setLoadingMoreCharts(true);
     try {
-      const existingTitles = dashboard.charts.map((c: any) => c.title || '');
+      const existingTitles = currentDashboard.charts.map((c: any) => c.title || '');
       const tableName = isMultiTable ? selectedTableForDashboard : undefined;
       const res = await addDashboardCharts(sessionId, existingTitles, tableName);
       if (res.charts?.length) {
-        setDashboard({ ...dashboard, charts: [...dashboard.charts, ...res.charts] });
-        clearReportCache();
+        setDashboard({ ...currentDashboard, charts: [...currentDashboard.charts, ...res.charts] }, tableName);
+        // clearReportCache();
         toast.success(`Added ${res.charts.length} new chart(s) to the dashboard.`);
       } else {
         setErrorPopup('No additional charts were generated.');
@@ -81,14 +97,14 @@ export const DashboardView: React.FC = () => {
   };
 
   const handleExport = () => {
-    if (!dashboard) return;
+    if (!currentDashboard) return;
 
-    const dataStr = JSON.stringify(dashboard, null, 2);
+    const dataStr = JSON.stringify(currentDashboard, null, 2);
     const dataBlob = new Blob([dataStr], { type: 'application/json' });
     const url = URL.createObjectURL(dataBlob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'dashboard.json';
+    link.download = `dashboard_${selectedTableForDashboard}.json`;
     link.click();
   };
 
@@ -103,7 +119,7 @@ export const DashboardView: React.FC = () => {
     );
   }
 
-  if (!dashboard) {
+  if (!currentDashboard) {
     return (
       <div className="min-h-screen bg-gray-50 p-8">
         <div className="max-w-7xl mx-auto">
@@ -134,7 +150,7 @@ export const DashboardView: React.FC = () => {
                   <label className="block text-sm font-medium mb-2 text-gray-700">Select Table</label>
                   <select
                     value={selectedTableForDashboard}
-                    onChange={(e) => setSelectedTableForDashboard(e.target.value)}
+                    onChange={(e) => handleTableChange(e.target.value)}
                     className="w-full p-2 border border-gray-300 rounded-lg bg-white text-gray-800"
                   >
                     {tableNames.map((name) => (
@@ -174,13 +190,13 @@ export const DashboardView: React.FC = () => {
     );
   }
 
-  const charts = dashboard.charts || [];
+  const charts = currentDashboard.charts || [];
 
   const handleChartUpdated = (newChart: any) => {
-    if (selectedChartIndex === null || !dashboard) return;
+    if (selectedChartIndex === null || !currentDashboard) return;
     const newCharts = [...charts];
     newCharts[selectedChartIndex] = newChart;
-    setDashboard({ ...dashboard, charts: newCharts });
+    setDashboard({ ...currentDashboard, charts: newCharts }, selectedTableForDashboard);
     setSelectedChartIndex(null);
   };
 
@@ -205,55 +221,53 @@ export const DashboardView: React.FC = () => {
               <p className="text-gray-600 mt-1">Data visualization and insights</p>
             </div>
           </div>
-          {dashboard && (
-            <div className="flex items-center gap-3">
-              {isMultiTable && tableNames.length > 0 && (
-                <select
-                  value={selectedTableForDashboard}
-                  onChange={(e) => setSelectedTableForDashboard(e.target.value)}
-                  className="p-2 border border-gray-300 rounded-lg bg-white text-gray-800"
-                >
-                  {tableNames.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
+          <div className="flex items-center gap-3">
+            {isMultiTable && tableNames.length > 0 && (
+              <select
+                value={selectedTableForDashboard}
+                onChange={(e) => handleTableChange(e.target.value)}
+                className="p-2 border border-gray-300 rounded-lg bg-white text-gray-800"
+              >
+                {tableNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              onClick={handleGenerateDashboard}
+              disabled={loading || !sessionId}
+              className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+              style={{ pointerEvents: loading ? 'none' : 'auto' }}
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                  Regenerating...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-5 h-5" />
+                  Regenerate Dashboard
+                </>
               )}
-              <button
-                onClick={handleGenerateDashboard}
-                disabled={loading || !sessionId}
-                className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                style={{ pointerEvents: loading ? 'none' : 'auto' }}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Regenerating...
-                  </>
-                ) : (
-                  <>
-                    <RefreshCw className="w-5 h-5" />
-                    Regenerate Dashboard
-                  </>
-                )}
-              </button>
-              <button
-                onClick={() => setCurrentStep(5)}
-                className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
-              >
-                <FileText className="w-5 h-5" />
-                View Report
-              </button>
-              <button
-                onClick={handleExport}
-                className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
-              >
-                <Download className="w-5 h-5" />
-                Export Dashboard
-              </button>
-            </div>
-          )}
+            </button>
+            <button
+              onClick={() => setCurrentStep(5)}
+              className="flex items-center gap-2 bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 transition-colors"
+            >
+              <FileText className="w-5 h-5" />
+              View Report
+            </button>
+            <button
+              onClick={handleExport}
+              className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 transition-colors"
+            >
+              <Download className="w-5 h-5" />
+              Export Dashboard
+            </button>
+          </div>
         </div>
 
         {charts.length === 0 ? (
@@ -376,11 +390,11 @@ export const DashboardView: React.FC = () => {
           </button>
         </div>
 
-        {dashboard.insights && dashboard.insights.length > 0 && (
+        {currentDashboard.insights && currentDashboard.insights.length > 0 && (
           <div className="mt-8 bg-blue-50 border border-blue-200 rounded-lg p-6">
             <h2 className="text-xl font-semibold text-blue-900 mb-4">Key Insights</h2>
             <ul className="space-y-2">
-              {dashboard.insights.map((insight: string, index: number) => (
+              {currentDashboard.insights.map((insight: string, index: number) => (
                 <li key={index} className="text-blue-800 flex items-start gap-2">
                   <span className="text-blue-500">•</span>
                   <span>{insight}</span>
@@ -390,11 +404,11 @@ export const DashboardView: React.FC = () => {
           </div>
         )}
 
-        {dashboard.code && (
+        {currentDashboard.code && (
           <details className="mt-8 bg-gray-50 rounded-lg p-4">
             <summary className="cursor-pointer font-semibold text-gray-700">View Generated Code</summary>
             <pre className="mt-4 p-4 bg-gray-900 text-green-400 rounded-lg overflow-x-auto text-sm">
-              <code>{dashboard.code}</code>
+              <code>{currentDashboard.code}</code>
             </pre>
           </details>
         )}

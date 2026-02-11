@@ -359,6 +359,35 @@ async def get_data_quality(request: Dict[str, Any]):
         import traceback
         raise HTTPException(status_code=500, detail=f"Error generating data quality visuals: {str(e)}\n{traceback.format_exc()[:300]}")
 
+@app.post("/api/data-meta")
+async def get_data_meta(request: Dict[str, Any]):
+    """Get metadata for a specific table (columns and types) for the modeling view."""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+        
+        # Reuse existing helper to locate the dataframe
+        df, _ = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+        
+        if df.empty:
+            raise HTTPException(status_code=404, detail=f"Data not found for session {session_id} table {table_name}")
+
+        return {
+            "columns": list(df.columns),
+            "dtypes": {col: str(dtype) for col, dtype in df.dtypes.items()},
+            "shape": df.shape,
+        }
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        print(f"Error getting data meta: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error getting data metadata: {str(e)}")
+
 
 @app.post("/api/generate-dashboard")
 async def generate_dashboard(request: Dict[str, Any]):
@@ -735,10 +764,12 @@ async def get_table_schema(request: Dict[str, Any]):
 
 @app.post("/api/join-tables")
 async def join_tables(request: Dict[str, Any]):
-    """Join multiple tables and store the result"""
+    """Join multiple tables and store the result or preview it"""
     try:
         session_id = request.get("session_id")
         join_config = request.get("join_config")  # List of join operations
+        preview = request.get("preview", False)
+        output_table_name = request.get("output_table_name", "joined_table")
         
         if not session_id or session_id not in data_storage:
             raise HTTPException(status_code=404, detail="Session not found")
@@ -757,10 +788,24 @@ async def join_tables(request: Dict[str, Any]):
         # Perform joins
         result_df = data_processor.join_tables(tables_storage, table_names, join_config, session_id)
         
+        # Convert NaN/Inf to None for JSON serialization
+        result_df = result_df.replace({np.nan: None})
+        
+        if preview:
+            # For preview, just return the head
+            preview_data = result_df.head(5).to_dict(orient="records")
+            preview_data = convert_numpy_types(preview_data)
+            return {
+                "preview": True,
+                "sample_data": preview_data,
+                "columns": list(result_df.columns),
+                "shape": tuple(int(x) for x in result_df.shape)
+            }
+        
         # Store the joined result as a new "virtual" table
-        joined_table_id = f"{session_id}_joined"
+        joined_table_id = f"{session_id}_{output_table_name}"
         data_storage[session_id]["joined_table"] = {
-            "table_name": "joined_table",
+            "table_name": output_table_name,
             "dataframe": result_df.to_dict(orient="records"),
             "columns": list(result_df.columns),
             "shape": tuple(int(x) for x in result_df.shape)
@@ -769,6 +814,20 @@ async def join_tables(request: Dict[str, Any]):
         # Get summary
         summary = data_processor.get_data_summary(result_df)
         sample_data = result_df.head(5).to_dict(orient="records")
+        sample_data = convert_numpy_types(sample_data)
+        
+        return {
+            "session_id": session_id,
+            "table_name": output_table_name,
+            "summary": summary,
+            "sample_data": sample_data,
+            "columns": list(result_df.columns),
+            "shape": tuple(int(x) for x in result_df.shape)
+        }
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error joining tables: {str(e)}")
         
         # Convert numpy types
         for record in sample_data:

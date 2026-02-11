@@ -13,35 +13,39 @@ function getDashboardKey(charts: any[]): string {
 export const ReportView: React.FC = () => {
   const {
     dashboard,
+    dashboards,
     setCurrentStep,
     sessionId,
     isMultiTable,
     selectedTable,
     tableNames,
-    reportSections,
-    reportDashboardKey,
+    reports, // Using the new per-table reports
     setReportCache,
-    clearReportCache,
     updateStepStatus,
     setErrorPopup,
   } = useStore();
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
 
-  const charts = dashboard?.charts || [];
+  // Identify active table and dashboard
+  const activeTableName = isMultiTable ? (selectedTable || tableNames[0]) : (tableNames[0] || 'default');
+  const currentDashboard = dashboards?.[activeTableName] || dashboard; // Fallback to global if missing (backward compat)
+  const currentReportSections = reports?.[activeTableName];
+
+  const charts = currentDashboard?.charts || [];
   const currentDashboardKey = useMemo(() => getDashboardKey(charts), [charts]);
 
   const doFetchReport = (onSuccess?: () => void) => {
-    if (!dashboard || !charts.length) return;
+    if (!currentDashboard || !charts.length) return;
     updateStepStatus('report', 'in_progress');
     generateReport(
       charts.map((c: any) => ({ title: c.title || 'Chart', type: c.type || 'bar' })),
       sessionId || undefined,
-      isMultiTable ? (selectedTable || tableNames[0]) : undefined
+      activeTableName
     )
       .then((res) => {
         if (res.sections) {
-          setReportCache(res.sections, currentDashboardKey);
+          setReportCache(res.sections, currentDashboardKey, activeTableName);
           updateStepStatus('report', 'completed');
           onSuccess?.();
         }
@@ -49,7 +53,7 @@ export const ReportView: React.FC = () => {
       .catch((err) => {
         const msg = err.response?.data?.detail || 'Failed to generate report';
         setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
-        clearReportCache();
+        // clearReportCache(); // Don't clear global cache
         updateStepStatus('report', 'error');
       })
       .finally(() => {
@@ -59,26 +63,29 @@ export const ReportView: React.FC = () => {
   };
 
   useEffect(() => {
-    if (!dashboard || !charts.length) {
+    if (!currentDashboard || !charts.length) {
       setLoading(false);
       return;
     }
-    const useCache = reportSections && reportDashboardKey === currentDashboardKey;
-    if (useCache) {
+    // Check if we have cached report sections for this table
+    if (currentReportSections && currentReportSections.length > 0) {
+      // We could also check dashboardKey matching if we stored it per table, 
+      // but for now existence of report sections for this table is a good enough cache hit
       setLoading(false);
       updateStepStatus('report', 'completed');
       return;
     }
+
     setLoading(true);
     doFetchReport();
-  }, [currentDashboardKey]);
+  }, [currentDashboardKey, activeTableName]); // Re-run if dashboard changes or table changes
 
   const handleRegenerateReport = () => {
     setRegenerating(true);
     doFetchReport(() => toast.success('Report regenerated.'));
   };
 
-  if (!dashboard) {
+  if (!currentDashboard) {
     return (
       <div className="min-h-screen bg-gray-50 p-8">
         <div className="max-w-7xl mx-auto">
@@ -117,7 +124,7 @@ export const ReportView: React.FC = () => {
   }
 
   const getSectionForIndex = (index: number) =>
-    reportSections?.find((s) => s.chart_index === index) || null;
+    currentReportSections?.find((s) => s.chart_index === index) || null;
 
   return (
     <div className="min-h-screen bg-gray-50 p-8">
@@ -233,11 +240,11 @@ export const ReportView: React.FC = () => {
           </div>
         )}
 
-        {dashboard.insights && dashboard.insights.length > 0 && (
+        {currentDashboard.insights && currentDashboard.insights.length > 0 && (
           <div className="mt-10 bg-indigo-50 border border-indigo-200 rounded-xl p-6">
             <h2 className="text-lg font-semibold text-indigo-900 mb-4">Overall insights</h2>
             <ul className="space-y-2">
-              {dashboard.insights.map((insight: string, i: number) => (
+              {currentDashboard.insights.map((insight: string, i: number) => (
                 <li key={i} className="text-indigo-800 flex items-start gap-2">
                   <span className="text-indigo-500">•</span>
                   <span>{insight}</span>

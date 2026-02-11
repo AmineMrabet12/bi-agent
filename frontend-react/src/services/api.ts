@@ -13,13 +13,13 @@ const api = axios.create({
 export const uploadFile = async (file: File) => {
   const formData = new FormData();
   formData.append('file', file);
-  
+
   const response = await api.post('/api/upload', formData, {
     headers: {
       'Content-Type': 'multipart/form-data',
     },
   });
-  
+
   return response.data;
 };
 
@@ -62,10 +62,12 @@ export const uploadSqlTables = async (connectionData: any) => {
 };
 
 // Data Modeling APIs
-export const joinTables = async (sessionId: string, joinConfig: any[]) => {
+export const joinTables = async (sessionId: string, joinConfig: any[], preview: boolean = false, outputTableName: string = 'joined_table') => {
   const response = await api.post('/api/join-tables', {
     session_id: sessionId,
     join_config: joinConfig,
+    preview,
+    output_table_name: outputTableName,
   });
   return response.data;
 };
