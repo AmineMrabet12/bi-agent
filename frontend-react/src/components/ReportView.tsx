@@ -23,6 +23,7 @@ export const ReportView: React.FC = () => {
     setReportCache,
     updateStepStatus,
     setErrorPopup,
+    setSelectedTable,
   } = useStore();
   const [loading, setLoading] = useState(true);
   const [regenerating, setRegenerating] = useState(false);
@@ -153,6 +154,20 @@ export const ReportView: React.FC = () => {
               {regenerating ? <Loader2 className="w-5 h-5 animate-spin" /> : <RefreshCw className="w-5 h-5" />}
               Regenerate report
             </button>
+
+            {isMultiTable && tableNames.length > 1 && (
+              <select
+                value={activeTableName}
+                onChange={(e) => setSelectedTable(e.target.value)}
+                className="bg-white border border-gray-300 text-gray-700 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block p-2.5 outline-none"
+              >
+                {tableNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           <div className="flex items-center gap-2">
             <FileText className="w-8 h-8 text-indigo-600" />

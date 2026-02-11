@@ -10,7 +10,7 @@ import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
 import { getDataMeta, getFullData } from '../services/api';
 import toast from 'react-hot-toast';
-import { ChevronDown, ChevronUp, Table2, Loader2, Database } from 'lucide-react';
+import { ChevronDown, ChevronUp, Table2, Loader2, Database, Sparkles } from 'lucide-react';
 
 export const Workflow: React.FC = () => {
   const { steps, currentStep, setCurrentStep, setErrorPopup, dashboard, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
@@ -267,17 +267,50 @@ export const Workflow: React.FC = () => {
         )}
 
         {/* Cleaned Data Summary - Show after cleaning */}
-        {steps[3].status === 'completed' && (cleanedDataSummary || cleanedTablesData) && (
-          <DataSummary
-            summary={cleanedDataSummary}
-            isMultiTable={isMultiTable}
-            tableName={selectedTable || undefined}
-            tablesData={cleanedTablesData || undefined}
-            title="Cleaned Data Summary"
-            isCleaned={true}
-            onReanalyze={() => setCurrentStep(3)}
-          />
-        )}
+        {/* Cleaned Data Summary - Show after cleaning */}
+        {steps[3].status === 'completed' && (() => {
+          const activeName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
+          const hasCleanedData = isMultiTable && activeName && cleanedTablesData
+            ? !!cleanedTablesData[activeName]
+            : !!cleanedDataSummary;
+
+          if (hasCleanedData) {
+            return (
+              <DataSummary
+                summary={cleanedDataSummary}
+                isMultiTable={isMultiTable}
+                tableName={selectedTable || undefined}
+                tablesData={cleanedTablesData || undefined}
+                title="Cleaned Data Summary"
+                isCleaned={true}
+                onReanalyze={() => setCurrentStep(3)}
+              />
+            );
+          } else if (isMultiTable && activeName && (cleanedDataSummary || (cleanedTablesData && Object.keys(cleanedTablesData).length > 0))) {
+            // Case: Global status is completed (some table is cleaned), but THIS table is not.
+            return (
+              <div className="mt-8 bg-white/10 backdrop-blur-md rounded-2xl border border-white/20 shadow-xl p-8 text-center animate-fade-in">
+                <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-white/10 mb-4">
+                  <Sparkles className="w-8 h-8 text-blue-200" />
+                </div>
+                <h3 className="text-2xl font-bold text-white mb-2">
+                  Table "{activeName}" is not cleaned yet
+                </h3>
+                <p className="text-blue-100 mb-6 max-w-md mx-auto">
+                  You have cleaned other tables, but this one is still using the original raw data.
+                </p>
+                <button
+                  onClick={() => setCurrentStep(3)}
+                  className="px-6 py-3 bg-blue-500 hover:bg-blue-600 text-white rounded-xl font-semibold shadow-lg shadow-blue-500/30 transition-all flex items-center gap-2 mx-auto"
+                >
+                  <Sparkles className="w-5 h-5" />
+                  Clean Data for {activeName}
+                </button>
+              </div>
+            );
+          }
+          return null;
+        })()}
 
         {/* Modals */}
         <UploadModal />

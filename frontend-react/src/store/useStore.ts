@@ -36,6 +36,7 @@ export interface AppState {
   setCurrentStep: (step: number) => void;
   setMultiTable: (isMulti: boolean, tables?: string[]) => void;
   addTable: (tableName: string) => void; // Add a new table (e.g. from join)
+  addTableData: (tableName: string, data: any) => void; // Update/Add data for a table (summary, sample, etc)
   setSelectedTable: (table: string) => void;
   setJoinedTable: (table: any) => void;
   setDashboard: (dashboard: any, tableName?: string) => void;
@@ -104,6 +105,14 @@ export const useStore = create<AppState>((set) => ({
       if (state.tableNames.includes(tableName)) return state;
       return { tableNames: [...state.tableNames, tableName] };
     }),
+
+  addTableData: (tableName, data) =>
+    set((state) => ({
+      tablesData: {
+        ...state.tablesData,
+        [tableName]: data,
+      },
+    })),
 
   setSelectedTable: (table) => set({ selectedTable: table }),
 

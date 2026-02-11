@@ -71,7 +71,7 @@ export const ModelingView: React.FC = () => {
     const reactFlowWrapper = useRef<HTMLDivElement>(null);
     const {
         sessionId, setCurrentStep, setJoinedTable, updateStepStatus, setErrorPopup,
-        modelingNodes, modelingEdges, setModelingNodes, setModelingEdges, addTable, setSelectedTable
+        modelingNodes, modelingEdges, setModelingNodes, setModelingEdges, addTable, addTableData, setSelectedTable
     } = useStore();
 
     const [nodes, setNodes, onNodesChange] = useNodesState(modelingNodes || []);
@@ -253,6 +253,12 @@ export const ModelingView: React.FC = () => {
 
             setJoinedTable(result);
             addTable(outputTableName);
+            addTableData(outputTableName, {
+                summary: result.summary,
+                sample_data: result.sample_data,
+                columns: result.columns,
+                shape: result.shape
+            });
             setSelectedTable(outputTableName);
 
             updateStepStatus('modeling', 'completed', result);
