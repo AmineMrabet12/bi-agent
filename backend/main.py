@@ -31,9 +31,8 @@ app.add_middleware(
 # Initialize services
 data_processor = DataProcessor()
 bi_agent = BIAgent(
-    api_key=os.getenv("OPENAI_API_KEY"),
-    # model=os.getenv("OPENAI_MODEL", "gpt-4-turbo-preview")
-    model=os.getenv("OPENAI_MODEL", "gpt-5.1-codex-max")
+    api_key=os.getenv("GEMINI_API_KEY"),
+    model=os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
 )
 dashboard_generator = DashboardGenerator()
 

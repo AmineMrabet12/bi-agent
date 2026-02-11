@@ -15,18 +15,18 @@ export const DashboardView: React.FC = () => {
 
   // Debug logging
   useEffect(() => {
-    console.log('DashboardView rendered', { 
-      sessionId, 
-      dashboard: !!dashboard, 
-      isMultiTable, 
+    console.log('DashboardView rendered', {
+      sessionId,
+      dashboard: !!dashboard,
+      isMultiTable,
       tableNames,
-      selectedTableForDashboard 
+      selectedTableForDashboard
     });
   }, [sessionId, dashboard, isMultiTable, tableNames, selectedTableForDashboard]);
 
   const handleGenerateDashboard = async () => {
     console.log('handleGenerateDashboard called', { sessionId, isMultiTable, selectedTableForDashboard });
-    
+
     if (!sessionId) {
       setErrorPopup('No session found. Please upload data first.');
       return;
@@ -39,10 +39,10 @@ export const DashboardView: React.FC = () => {
     try {
       const tableName = isMultiTable ? selectedTableForDashboard : undefined;
       console.log('Calling generateDashboard API', { sessionId, tableName });
-      
+
       const result = await generateDashboard(sessionId, tableName);
       console.log('Dashboard generated successfully', result);
-      
+
       setDashboard(result);
       clearReportCache();
       updateStepStatus('dashboard', 'completed', result);
@@ -82,7 +82,7 @@ export const DashboardView: React.FC = () => {
 
   const handleExport = () => {
     if (!dashboard) return;
-    
+
     const dataStr = JSON.stringify(dashboard, null, 2);
     const dataBlob = new Blob([dataStr], { type: 'application/json' });
     const url = URL.createObjectURL(dataBlob);
@@ -120,7 +120,7 @@ export const DashboardView: React.FC = () => {
               Back to Workflow
             </button>
           </div>
-          
+
           <div className="flex items-center justify-center min-h-[60vh]">
             <div className="text-center max-w-md bg-white p-8 rounded-lg shadow-lg border border-gray-200">
               <BarChart3 className="w-16 h-16 mx-auto mb-4 text-gray-400" />
@@ -128,7 +128,7 @@ export const DashboardView: React.FC = () => {
               <p className="text-gray-600 mb-6">
                 Generate a dashboard with visualizations and insights from your cleaned data.
               </p>
-              
+
               {isMultiTable && tableNames.length > 0 && (
                 <div className="mb-6">
                   <label className="block text-sm font-medium mb-2 text-gray-700">Select Table</label>
@@ -145,7 +145,7 @@ export const DashboardView: React.FC = () => {
                   </select>
                 </div>
               )}
-              
+
               <button
                 onClick={handleGenerateDashboard}
                 disabled={loading || !sessionId}
@@ -161,7 +161,7 @@ export const DashboardView: React.FC = () => {
                   'Generate Dashboard'
                 )}
               </button>
-              
+
               {!sessionId && (
                 <p className="text-sm text-red-600 mt-4">
                   No session found. Please upload data first.
@@ -262,32 +262,87 @@ export const DashboardView: React.FC = () => {
             <p className="text-gray-600">No charts available</p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {charts.map((chart: any, index: number) => (
-              <div key={index} className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
-                <h3 className="text-lg font-semibold mb-4 text-gray-800">{chart.title || `Chart ${index + 1}`}</h3>
-                <div className="relative w-full min-h-[420px] rounded-lg overflow-visible border-2 border-transparent hover:border-blue-400 hover:shadow-md transition-all">
-                  {chart.figure && (
-                    <Plot
-                      data={chart.figure.data || []}
-                      layout={{
-                        ...chart.figure.layout,
-                        autosize: true,
-                        height: 420,
-                        margin: { l: 60, r: 60, t: 60, b: 90 },
-                      }}
-                      config={{ responsive: true, displayModeBar: true }}
-                      style={{ width: '100%', minHeight: 420 }}
-                    />
-                  )}
-                  <div
-                    className="absolute inset-0 cursor-pointer z-10"
-                    onClick={() => setSelectedChartIndex(index)}
-                    title="Click to edit, regenerate, fix or verify this chart"
-                  />
+          <div className="space-y-8">
+            {/* KPI Cards Section */}
+            {charts.filter((c: any) => c.type?.toLowerCase() === 'indicator').length > 0 && (
+              <div className="space-y-4">
+                <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
+                  <BarChart3 className="w-5 h-5 text-blue-600" />
+                  Key Metrics
+                </h2>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 gap-4">
+                  {charts
+                    .map((chart: any, index: number) => ({ ...chart, originalIndex: index }))
+                    .filter((c: any) => c.type?.toLowerCase() === 'indicator')
+                    .map((chart: any) => (
+                      <div key={chart.originalIndex} className="bg-white rounded-lg border border-gray-200 p-4 shadow-sm hover:shadow-md transition-shadow">
+                        <h3 className="text-sm font-semibold mb-2 text-gray-600 truncate" title={chart.title}>
+                          {chart.title || `Metric ${chart.originalIndex + 1}`}
+                        </h3>
+                        <div className="relative w-full h-[150px] overflow-hidden">
+                          {chart.figure && (
+                            <Plot
+                              data={chart.figure.data || []}
+                              layout={{
+                                ...chart.figure.layout,
+                                autosize: true,
+                                height: 150,
+                                margin: { l: 20, r: 20, t: 20, b: 20 },
+                                showlegend: false,
+                              }}
+                              config={{ responsive: true, displayModeBar: false }}
+                              style={{ width: '100%', height: '100%' }}
+                            />
+                          )}
+                          <div
+                            className="absolute inset-0 cursor-pointer z-10"
+                            onClick={() => setSelectedChartIndex(chart.originalIndex)}
+                            title="Click to details"
+                          />
+                        </div>
+                      </div>
+                    ))}
                 </div>
               </div>
-            ))}
+            )}
+
+            {/* Standard Charts Grid */}
+            <div className="space-y-4">
+              <h2 className="text-xl font-semibold text-gray-800 flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-indigo-600" />
+                Visualizations
+              </h2>
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {charts
+                  .map((chart: any, index: number) => ({ ...chart, originalIndex: index }))
+                  .filter((c: any) => c.type?.toLowerCase() !== 'indicator')
+                  .map((chart: any) => (
+                    <div key={chart.originalIndex} className="bg-white rounded-lg border border-gray-200 p-6 shadow-sm">
+                      <h3 className="text-lg font-semibold mb-4 text-gray-800">{chart.title || `Chart ${chart.originalIndex + 1}`}</h3>
+                      <div className="relative w-full min-h-[420px] rounded-lg overflow-visible border-2 border-transparent hover:border-blue-400 hover:shadow-md transition-all">
+                        {chart.figure && (
+                          <Plot
+                            data={chart.figure.data || []}
+                            layout={{
+                              ...chart.figure.layout,
+                              autosize: true,
+                              height: 420,
+                              margin: { l: 60, r: 60, t: 60, b: 90 },
+                            }}
+                            config={{ responsive: true, displayModeBar: true }}
+                            style={{ width: '100%', minHeight: 420 }}
+                          />
+                        )}
+                        <div
+                          className="absolute inset-0 cursor-pointer z-10"
+                          onClick={() => setSelectedChartIndex(chart.originalIndex)}
+                          title="Click to edit, regenerate, fix or verify this chart"
+                        />
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            </div>
           </div>
         )}
 

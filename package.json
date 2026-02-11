@@ -1,0 +1,12 @@
+{
+  "name": "bi-agent-root",
+  "version": "1.0.0",
+  "description": "Root package for BI Agent",
+  "private": true,
+  "scripts": {
+    "dev": "npm run dev --prefix frontend-react",
+    "install:frontend": "npm install --prefix frontend-react",
+    "build:frontend": "npm run build --prefix frontend-react",
+    "lint:frontend": "npm run lint --prefix frontend-react"
+  }
+}
