@@ -41,4 +41,7 @@ ENV PORT=8080
 # Run FastAPI app
 # We run from /app/backend so imports work, but pointing to main:app
 WORKDIR /app/backend
-CMD ["sh", "-c", "uvicorn main:app --host 0.0.0.0 --port ${PORT:-8080}"]
+COPY start.sh .
+RUN chmod +x start.sh
+
+CMD ["./start.sh"]
