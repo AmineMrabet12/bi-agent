@@ -30,6 +30,7 @@ export interface AppState {
   modelingEdges: any[]; // Persist edges
   dashboards: Record<string, any>; // Persist dashboards per table
   reports: Record<string, any[]>; // Persist reports per table
+  dataQualityResults: Record<string, any>; // Persist data quality per table
 
   setSessionId: (id: string) => void;
   updateStepStatus: (stepId: string, status: PipelineStep['status'], data?: any) => void;
@@ -47,6 +48,7 @@ export interface AppState {
   setTablesData: (tables: Record<string, any> | null) => void;
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
   setReportCache: (sections: any[], dashboardKey: string, tableName?: string) => void;
+  setDataQualityResult: (data: any, tableName?: string) => void;
   clearReportCache: () => void;
   setModelingNodes: (nodes: any[]) => void;
   setModelingEdges: (edges: any[]) => void;
@@ -85,6 +87,7 @@ export const useStore = create<AppState>((set) => ({
   modelingEdges: [],
   dashboards: {},
   reports: {},
+  dataQualityResults: {},
 
   setSessionId: (id) => set({ sessionId: id }),
 
@@ -145,6 +148,14 @@ export const useStore = create<AppState>((set) => ({
       }
     })),
 
+  setDataQualityResult: (data, tableName) =>
+    set((state) => ({
+      dataQualityResults: {
+        ...state.dataQualityResults,
+        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: data
+      }
+    })),
+
   clearReportCache: () =>
     set((state) => ({
       reportSections: null,
@@ -180,6 +191,7 @@ export const useStore = create<AppState>((set) => ({
       modelingEdges: [],
       dashboards: {},
       reports: {},
+      dataQualityResults: {},
     }),
 }));
 

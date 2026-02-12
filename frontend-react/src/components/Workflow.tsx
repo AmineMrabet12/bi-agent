@@ -11,6 +11,7 @@ import { DataSummary } from './DataSummary';
 import { getDataMeta, getFullData } from '../services/api';
 import toast from 'react-hot-toast';
 import { ChevronDown, ChevronUp, Table2, Loader2, Database, Sparkles } from 'lucide-react';
+import { ErrorBoundary } from './ErrorBoundary';
 
 export const Workflow: React.FC = () => {
   const { steps, currentStep, setCurrentStep, setErrorPopup, dashboard, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
@@ -91,7 +92,11 @@ export const Workflow: React.FC = () => {
 
   // Show dashboard view when dashboard box is clicked (step 4)
   if (currentStep === 4) {
-    return <DashboardView />;
+    return (
+      <ErrorBoundary componentName="DashboardView">
+        <DashboardView />
+      </ErrorBoundary>
+    );
   }
 
   // Show report view when report box is clicked (step 5)

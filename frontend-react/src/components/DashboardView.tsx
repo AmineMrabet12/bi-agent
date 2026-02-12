@@ -18,9 +18,16 @@ export const DashboardView: React.FC = () => {
     if (selectedTable) {
       setSelectedTableForDashboard(selectedTable);
     } else if (tableNames.length > 0 && !selectedTableForDashboard) {
+      // If no table selected but we have tables, default to the first one
       setSelectedTableForDashboard(tableNames[0]);
+    } else if (!isMultiTable && !selectedTableForDashboard) {
+      // Single table mode fallback
+      // If not multi-table, the key in store might be under 'default' or tableNames[0]
+      // But here we just want to ensure we have a valid string for the UI state
+      // The actual retrieval from store happens below using logic
+      setSelectedTableForDashboard('default');
     }
-  }, [selectedTable, tableNames]);
+  }, [selectedTable, tableNames, isMultiTable]);
 
   // When dropdown changes, update global selected table too
   const handleTableChange = (newName: string) => {
@@ -28,7 +35,15 @@ export const DashboardView: React.FC = () => {
     setSelectedTable(newName);
   };
 
-  const currentDashboard = dashboards?.[selectedTableForDashboard];
+  // Logic to find the correct dashboard from the store
+  // If multi-table, key is activeTableName
+  // If single-table, key is likely tableNames[0] OR 'default' (backward compat)
+  // We try to be robust here
+  const activeDashboardKey = isMultiTable
+    ? selectedTableForDashboard
+    : (tableNames[0] || 'default');
+
+  const currentDashboard = dashboards?.[activeDashboardKey] || dashboards?.['default'];
 
   // Debug logging
   useEffect(() => {
@@ -37,9 +52,10 @@ export const DashboardView: React.FC = () => {
       hasDashboard: !!currentDashboard,
       isMultiTable,
       tableNames,
-      selectedTableForDashboard
+      selectedTableForDashboard,
+      activeDashboardKey
     });
-  }, [sessionId, currentDashboard, isMultiTable, tableNames, selectedTableForDashboard]);
+  }, [sessionId, currentDashboard, isMultiTable, tableNames, selectedTableForDashboard, activeDashboardKey]);
 
   const handleGenerateDashboard = async () => {
     console.log('handleGenerateDashboard called', { sessionId, isMultiTable, selectedTableForDashboard });
