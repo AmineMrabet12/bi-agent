@@ -24,7 +24,7 @@ export const UploadModal: React.FC = () => {
   const [port, setPort] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [database, _setDatabase] = useState('');
+  const [database, setDatabase] = useState('');
   const [connectionString, setConnectionString] = useState('');
   const [databases, setDatabases] = useState<string[]>([]);
   const [selectedDatabase, setSelectedDatabase] = useState('');
