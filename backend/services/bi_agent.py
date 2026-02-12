@@ -1,24 +1,45 @@
 import os
-from openai import OpenAI
+from google import genai
+from google.genai import types
 from typing import Dict, Any, List
 import json
 import pandas as pd
 from dotenv import load_dotenv
-import os
 
 load_dotenv()
 
 class BIAgent:
-    """BI Agent using OpenAI API for data analysis and reasoning"""
+    """BI Agent using Google Gemini API (google-genai SDK) for data analysis and reasoning"""
     
-    # def __init__(self, api_key: str = None, model: str = "gpt-4-turbo-preview"):
-    def __init__(self, api_key: str = None, model: str = "gpt-5.1-codex-max"):
-        self.api_key = api_key or os.getenv("OPENAI_API_KEY")
+    def __init__(self, api_key: str = None, model: str = "gemini-1.5-flash"):
+        self.api_key = api_key or os.getenv("GOOGLE_API_KEY")
         if not self.api_key:
-            raise ValueError("OpenAI API key is required")
-        self.client = OpenAI(api_key=self.api_key)
-        self.model = model
+            print("WARNING: GOOGLE_API_KEY is missing. AI features will fail.")
+            self.client = None
+        else:
+            self.client = genai.Client(api_key=self.api_key)
+            
+        self.model_name = model
     
+    def _generate(self, prompt: str, system_instruction: str = None, response_schema=None, temperature: float = None):
+        """Helper to generate content using the generic client"""
+        if not self.client:
+            raise ValueError("GOOGLE_API_KEY is missing")
+            
+        config = types.GenerateContentConfig(
+            system_instruction=system_instruction,
+            temperature=temperature,
+            response_mime_type="application/json" if response_schema else None,
+            response_schema=response_schema
+        )
+        
+        response = self.client.models.generate_content(
+            model=self.model_name,
+            contents=prompt,
+            config=config
+        )
+        return response
+
     def analyze_data(self, data_summary: Dict[str, Any], sample_data: str, user_request: str = "", is_cleaned_data: bool = False) -> Dict[str, Any]:
         """Analyze data and suggest cleaning operations"""
         
@@ -53,7 +74,8 @@ Current Data Quality Metrics:
 - Shape: {data_summary.get('shape', 'N/A')}
 """
         
-        prompt = f"""You are an expert Business Intelligence Analyst. Analyze the following data summary and suggest data cleaning operations.
+        system_instruction = "You are an expert BI analyst specializing in data quality and cleaning."
+        prompt = f"""Analyze the following data summary and suggest data cleaning operations.
 
 {data_context}
 {cleaned_data_context}
@@ -96,24 +118,25 @@ Respond in JSON format with the following structure:
 Be specific and actionable. Only suggest operations that are clearly needed based on the CURRENT data summary. Do not suggest operations for issues that have already been resolved."""
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You are an expert BI analyst specializing in data quality and cleaning."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.3,
-                response_format={"type": "json_object"}
+            # We enforce JSON response via config in _generate
+            # We don't pass strict schema object here to allow flexibility, but rely on json mode
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                temperature=0.3, 
+                response_schema=None # using mime_type json
             )
-            
-            result = json.loads(response.choices[0].message.content)
-            return result
+            # google-genai returns a parsed object if schema is provided, or text. 
+            # With mime_type='application/json' but no schema, it returns text that is json.
+            return json.loads(response.text)
         
         except Exception as e:
             raise Exception(f"Error in BI Agent analysis: {str(e)}")
     
     def generate_dashboard_code(self, cleaned_data_summary: Dict[str, Any], sample_data: str, columns: List[str]) -> Dict[str, Any]:
         """Generate Python code for dashboard creation based on cleaned data"""
+        
+        system_instruction = "You are an expert Business Intelligence Dashboard Developer and Python visualization specialist. You create professional, executive-ready dashboards with Plotly that are visually stunning, comprehensive, and insightful. You generate clean, executable Python code that produces 15-20+ diverse, high-quality charts with professional styling."
         
         prompt = (
             "You are an expert Business Intelligence Dashboard Developer specializing in creating professional, "
@@ -218,16 +241,14 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         )
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You are an expert Business Intelligence Dashboard Developer and Python visualization specialist. You create professional, executive-ready dashboards with Plotly that are visually stunning, comprehensive, and insightful. You generate clean, executable Python code that produces 15-20+ diverse, high-quality charts with professional styling."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7,  # Increased temperature for more creative and diverse chart generation
+            # We do NOT use response_mime_type="application/json" here because we want python code text
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                temperature=0.7
             )
             
-            code = response.choices[0].message.content.strip()
+            code = response.text.strip()
             
             # Remove markdown code blocks if present
             if code.startswith("```python"):
@@ -253,7 +274,9 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         sample_data: str,
         columns: List[str],
     ) -> Dict[str, Any]:
-        """Generate Python code for data quality visualizations that prove data is trustworthy (completeness, validity, consistency, anomalies)."""
+        """Generate Python code for data quality visualizations that prove data is trustworthy"""
+        system_instruction = "You output only Python code. You define generate_charts(df) that returns a list of dicts with keys title, figure, type. You MUST create: (1) bar chart missing % per column ONLY IF df has any missing values (skip if total missing is 0), (2) gauge overall completeness, (3) bar duplicate vs unique, (4) gauge duplicate %, (5) boxplot numerics, (6) radar data quality score, (7) heatmap of nulls ONLY IF rows<500 AND there are missing values, (8) histogram first numeric, (9) line row count over time if datetime column exists. No explanations, only code."
+        
         prompt = (
             "You are a Data Quality Analyst. Write Python code that defines generate_charts(df) and returns a list of dicts. "
             "Each dict MUST have: 'title' (string), 'figure' (Plotly figure), 'type' (string e.g. 'bar','box','indicator').\n\n"
@@ -301,15 +324,12 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "Respond with VALID PYTHON CODE ONLY (no markdown, no explanation).\n"
         )
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You output only Python code. You define generate_charts(df) that returns a list of dicts with keys title, figure, type. You MUST create: (1) bar chart missing % per column ONLY IF df has any missing values (skip if total missing is 0), (2) gauge overall completeness, (3) bar duplicate vs unique, (4) gauge duplicate %, (5) boxplot numerics, (6) radar data quality score, (7) heatmap of nulls ONLY IF rows<500 AND there are missing values, (8) histogram first numeric, (9) line row count over time if datetime column exists. No explanations, only code."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.3,
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                temperature=0.3
             )
-            code = response.choices[0].message.content.strip()
+            code = response.text.strip()
             if code.startswith("```python"):
                 code = code[9:]
             elif code.startswith("```"):
@@ -328,8 +348,11 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         columns: List[str],
         existing_chart_titles: List[str],
     ) -> Dict[str, Any]:
-        """Generate Python code for ADDITIONAL dashboard charts (different from existing ones)."""
+        """Generate Python code for ADDITIONAL dashboard charts."""
         existing_titles_str = ", ".join(f'"{t}"' for t in existing_chart_titles) if existing_chart_titles else "(none yet)"
+        
+        system_instruction = "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. You create only additional, non-duplicate visualizations."
+        
         prompt = (
             "You are an expert Business Intelligence Dashboard Developer. The user already has a dashboard with these chart titles:\n"
             f"[{existing_titles_str}]\n\n"
@@ -351,15 +374,12 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "Respond with VALID PYTHON CODE ONLY (no markdown).\n"
         )
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. You create only additional, non-duplicate visualizations."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.7,
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                temperature=0.7
             )
-            code = response.choices[0].message.content.strip()
+            code = response.text.strip()
             if code.startswith("```python"):
                 code = code[9:]
             elif code.startswith("```"):
@@ -381,7 +401,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         action: str,
         user_request: str = "",
     ) -> str:
-        """Generate Python code that creates a single chart based on user action (regenerate, fix, verify, custom)."""
+        """Generate Python code that creates a single chart based on user action."""
         action_instructions = {
             "regenerate": "Create a NEW chart that shows similar or related insights but with a different visualization (e.g. different chart type or different breakdown). Keep it professional and meaningful.",
             "fix": "FIX the chart: identify and correct any errors (wrong columns, wrong aggregation, styling issues). Return a single corrected chart that works with the data.",
@@ -392,6 +412,8 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         if action == "custom" and user_request:
             instruction = f"Follow the user's specific request: {user_request}"
 
+        system_instruction = "You generate minimal, executable Python code for a single Plotly chart. You return only code, no explanation."
+        
         prompt = f"""You are an expert Plotly developer. Generate Python code that defines a function generate_single_chart(df) which returns ONE chart dict.
 
 Data Summary:
@@ -421,15 +443,12 @@ CRITICAL RULES:
 Respond with VALID PYTHON CODE ONLY (no markdown)."""
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You generate minimal, executable Python code for a single Plotly chart. You return only code, no explanation."},
-                    {"role": "user", "content": prompt}
-                ],
-                temperature=0.5,
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
+                temperature=0.5
             )
-            code = response.choices[0].message.content.strip()
+            code = response.text.strip()
             if code.startswith("```python"):
                 code = code[9:]
             elif code.startswith("```"):
@@ -443,7 +462,9 @@ Respond with VALID PYTHON CODE ONLY (no markdown)."""
     def generate_insights(self, data_summary: Dict[str, Any], charts_data: List[Dict[str, Any]]) -> List[str]:
         """Generate insights based on data and charts"""
         
-        prompt = f"""You are an expert Business Intelligence Analyst. Analyze the following data and charts to generate key insights.
+        system_instruction = "You are an expert BI analyst generating actionable business insights."
+        
+        prompt = f"""Analyze the following data and charts to generate key insights.
 
 Data Summary:
 {json.dumps(data_summary, indent=2)}
@@ -464,17 +485,15 @@ Respond in JSON format:
 }}"""
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You are an expert BI analyst generating actionable business insights."},
-                    {"role": "user", "content": prompt}
-                ],
+            # Enforce JSON
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
                 temperature=0.6,
-                response_format={"type": "json_object"}
+                response_schema={"type": "OBJECT", "properties": {"insights": {"type": "ARRAY", "items": {"type": "STRING"}}}}
             )
             
-            result = json.loads(response.choices[0].message.content)
+            result = json.loads(response.text)
             return result.get("insights", [])
         
         except Exception as e:
@@ -488,7 +507,10 @@ Respond in JSON format:
             {"chart_index": i, "title": c.get("title", "Chart"), "type": c.get("type", "chart")}
             for i, c in enumerate(charts_metadata)
         ]
-        prompt = f"""You are an expert Business Intelligence Analyst. For each of the following dashboard charts, provide a short analysis, key insights, and a clear explanation that would help a reader understand what the chart shows and why it matters.
+        
+        system_instruction = "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."
+        
+        prompt = f"""For each of the following dashboard charts, provide a short analysis, key insights, and a clear explanation that would help a reader understand what the chart shows and why it matters.
 
 Charts (title and type):
 {json.dumps(charts_list, indent=2)}
@@ -513,18 +535,14 @@ Respond in JSON format only:
 Ensure you have exactly one section per chart, in order (chart_index 0, 1, 2, ...)."""
 
         try:
-            response = self.client.chat.completions.create(
-                model=self.model,
-                messages=[
-                    {"role": "system", "content": "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."},
-                    {"role": "user", "content": prompt}
-                ],
+            response = self._generate(
+                prompt=prompt,
+                system_instruction=system_instruction,
                 temperature=0.5,
-                response_format={"type": "json_object"}
+                response_schema={"type": "OBJECT", "properties": {"sections": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"chart_index": {"type": "INTEGER"}, "analysis": {"type": "STRING"}, "key_insights": {"type": "ARRAY", "items": {"type": "STRING"}}, "explanation": {"type": "STRING"}}}}}}
             )
-            result = json.loads(response.choices[0].message.content)
+            result = json.loads(response.text)
             sections = result.get("sections", [])
             return sections
         except Exception as e:
             raise Exception(f"Error generating report sections: {str(e)}")
-
