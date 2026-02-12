@@ -1,6 +1,7 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from typing import Optional, List, Dict, Any
 import os
@@ -984,6 +985,35 @@ async def debug_sessions():
         "cleaning_proposals": list(cleaning_proposals.keys()),
         "dashboards": list(dashboards.keys())
     }
+
+# Mount static files
+# Ensure the directory exists to avoid errors on startup if build artifacts aren't present yet
+if not os.path.exists("static"):
+    os.makedirs("static")
+    
+# Mount the assets folder explicitly to handle static assets
+# Check if static/assets exists first
+if os.path.exists("static/assets"):
+    app.mount("/assets", StaticFiles(directory="static/assets"), name="static")
+
+# Catch-all route to serve React app (index.html)
+@app.get("/{full_path:path}")
+async def serve_react_app(full_path: str):
+    # API routes are already handled by specific routes above
+    if full_path.startswith("api/"):
+        raise HTTPException(status_code=404, detail="API endpoint not found")
+            
+    # Check if a specific file exists in static (e.g. favicon.ico, robot.txt)
+    static_file_path = f"static/{full_path}"
+    if os.path.exists(static_file_path) and os.path.isfile(static_file_path):
+        return FileResponse(static_file_path)
+            
+    # Otherwise return index.html for SPA routing
+    # This handles all frontend routes like /dashboard, /upload, etc.
+    if os.path.exists("static/index.html"):
+        return FileResponse("static/index.html")
+        
+    return JSONResponse(content={"error": "Frontend not found. Please build the React app."}, status_code=404)
 
 if __name__ == "__main__":
     import uvicorn
