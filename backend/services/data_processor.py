@@ -24,7 +24,7 @@ def convert_numpy_types(obj):
     elif hasattr(obj, 'isoformat'):  # Handle datetime objects
         return obj.isoformat()
     elif isinstance(obj, dict):
-        return {key: convert_numpy_types(value) for key, value in obj.items()}
+        return {str(key): convert_numpy_types(value) for key, value in obj.items()}
     elif isinstance(obj, (list, tuple)):
         return [convert_numpy_types(item) for item in obj]
     elif pd.isna(obj):

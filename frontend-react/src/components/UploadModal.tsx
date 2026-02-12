@@ -24,7 +24,7 @@ export const UploadModal: React.FC = () => {
   const [port, setPort] = useState('');
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [database, setDatabase] = useState('');
+  const [database, _setDatabase] = useState('');
   const [connectionString, setConnectionString] = useState('');
   const [databases, setDatabases] = useState<string[]>([]);
   const [selectedDatabase, setSelectedDatabase] = useState('');
@@ -85,7 +85,7 @@ export const UploadModal: React.FC = () => {
       let connString = connectionString;
 
       if (!connString) {
-        const portPart = port ? `:${port}` : '';
+        const portPart = port ? `:8080` : '';
         if (dbType === 'postgresql') {
           connString = `postgresql://${encodeURIComponent(username)}:${encodeURIComponent(password)}@${host}${portPart}/postgres`;
         } else if (dbType === 'mysql') {

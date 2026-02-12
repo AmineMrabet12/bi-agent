@@ -7,12 +7,25 @@ import Plot from 'react-plotly.js';
 import toast from 'react-hot-toast';
 
 export const DataQualityModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, currentStep, setCurrentStep, updateStepStatus, setErrorPopup } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, currentStep, setCurrentStep, updateStepStatus, setErrorPopup, dataQualityResults, setDataQualityResult } = useStore();
   const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<{ summary: any; charts: any[] } | null>(null);
 
   const isOpen = currentStep === 2;
   const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
+
+  // Use persistent data from store if available
+  const dataKey = tableName || (tableNames[0] || 'default');
+  const persistentData = dataQualityResults?.[dataKey];
+  const [localData, setLocalData] = useState<{ summary: any; charts: any[] } | null>(null);
+
+  // Sync local data with persistent data on mount/change
+  React.useEffect(() => {
+    if (persistentData) {
+      setLocalData(persistentData);
+    } else {
+      setLocalData(null);
+    }
+  }, [persistentData]);
 
   const onClose = () => {
     setCurrentStep(-1);
@@ -24,10 +37,12 @@ export const DataQualityModal: React.FC = () => {
       return;
     }
     setLoading(true);
-    setData(null);
+    // setLocalData(null); // Don't clear immediately to avoid flickering if we want
     try {
       const result = await getDataQuality(sessionId, tableName);
-      setData({ summary: result.summary, charts: result.charts || [] });
+      const newData = { summary: result.summary, charts: result.charts || [] };
+      setLocalData(newData);
+      setDataQualityResult(newData, dataKey); // Persist to store
       updateStepStatus('data_quality', 'completed');
       toast.success('Data quality report generated.');
     } catch (error: any) {
@@ -44,8 +59,8 @@ export const DataQualityModal: React.FC = () => {
     toast.success('Data Quality step skipped.');
   };
 
-  const summary = data?.summary;
-  const charts = data?.charts || [];
+  const summary = localData?.summary;
+  const charts = localData?.charts || [];
   const shape = summary?.shape || [0, 0];
   const rows = Number(shape[0]) || 0;
   const cols = Number(shape[1]) || 0;
@@ -93,7 +108,7 @@ export const DataQualityModal: React.FC = () => {
               </div>
             )}
 
-            {!loading && data && (
+            {!loading && localData && (
               <>
                 {/* Summary cards */}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">

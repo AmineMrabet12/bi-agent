@@ -1,10 +1,6 @@
-try:
-    from google import genai
-    from google.genai import types
-except ImportError as e:
-    print(f"CRITICAL WARNING: Failed to import google-genai: {e}")
-    genai = None
-    types = None
+import os
+from google import genai
+from google.genai import types
 from typing import Dict, Any, List
 import json
 import pandas as pd
@@ -13,44 +9,32 @@ from dotenv import load_dotenv
 load_dotenv()
 
 class BIAgent:
-    """BI Agent using Google Gemini API (google-genai SDK) for data analysis and reasoning"""
+    """BI Agent using Google Gemini API for data analysis and reasoning"""
     
     def __init__(self, api_key: str = None, model: str = "gemini-3-flash-preview"):
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY")
-        # self.api_key = api_key or os.getenv("GOOGLE_API_KEY")
+        self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not self.api_key:
-            print("WARNING: GEMINI_API_KEY is missing. AI features will fail.")
-            self.client = None
-        elif genai is None:
-            print("WARNING: google-genai library not loaded. AI features will fail.")
-            self.client = None
-        else:
-            try:
-                self.client = genai.Client(api_key=self.api_key)
-            except Exception as e:
-                print(f"WARNING: Failed to initialize genai.Client: {e}")
-                self.client = None
-            
+            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required")
+        
+        self.client = genai.Client(api_key=self.api_key)
         self.model_name = model
     
-    def _generate(self, prompt: str, system_instruction: str = None, response_schema=None, temperature: float = None):
-        """Helper to generate content using the generic client"""
-        if not self.client:
-            raise ValueError("GEMINI_API_KEY is missing")
-            
+    def _generate_content(self, system_instruction: str, prompt: str, json_mode: bool = False) -> str:
+        """Helper to generate content with Gemini"""
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
-            temperature=temperature,
-            response_mime_type="application/json" if response_schema else None,
-            response_schema=response_schema
+            response_mime_type="application/json" if json_mode else "text/plain"
         )
         
-        response = self.client.models.generate_content(
-            model=self.model_name,
-            contents=prompt,
-            config=config
-        )
-        return response
+        try:
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=config
+            )
+            return response.text
+        except Exception as e:
+            raise Exception(f"Gemini API Error: {str(e)}")
 
     def analyze_data(self, data_summary: Dict[str, Any], sample_data: str, user_request: str = "", is_cleaned_data: bool = False) -> Dict[str, Any]:
         """Analyze data and suggest cleaning operations"""
@@ -86,7 +70,6 @@ Current Data Quality Metrics:
 - Shape: {data_summary.get('shape', 'N/A')}
 """
         
-        system_instruction = "You are an expert BI analyst specializing in data quality and cleaning."
         prompt = f"""Analyze the following data summary and suggest data cleaning operations.
 
 {data_context}
@@ -129,19 +112,11 @@ Respond in JSON format with the following structure:
 
 Be specific and actionable. Only suggest operations that are clearly needed based on the CURRENT data summary. Do not suggest operations for issues that have already been resolved."""
 
+        system_instruction = "You are an expert BI analyst specializing in data quality and cleaning."
+
         try:
-            # We enforce JSON response via config in _generate
-            # We don't pass strict schema object here to allow flexibility, but rely on json mode
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.3, 
-                response_schema=None # using mime_type json
-            )
-            # google-genai returns a parsed object if schema is provided, or text. 
-            # With mime_type='application/json' but no schema, it returns text that is json.
-            return json.loads(response.text)
-        
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
         except Exception as e:
             raise Exception(f"Error in BI Agent analysis: {str(e)}")
     
@@ -151,8 +126,6 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         system_instruction = "You are an expert Business Intelligence Dashboard Developer and Python visualization specialist. You create professional, executive-ready dashboards with Plotly that are visually stunning, comprehensive, and insightful. You generate clean, executable Python code that produces 15-20+ diverse, high-quality charts with professional styling."
         
         prompt = (
-            "You are an expert Business Intelligence Dashboard Developer specializing in creating professional, "
-            "visually stunning dashboards for executive presentations and data analysis.\n\n"
             "Based on the cleaned data, write Python code to create a COMPREHENSIVE, PROFESSIONAL dashboard with "
             "MULTIPLE diverse visualizations.\n\n"
             "Cleaned Data Summary:\n"
@@ -183,7 +156,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "- Line charts for trends over time\n"
             "- Scatter plots for correlations and relationships\n"
             "- Pie/Donut charts for proportions\n"
-            "- Heatmaps for correlation matrices or 2D aggregations\n"
+            "- Heatmaps for correlation matrix or 2D aggregations\n"
             "- Box plots and Violin plots for distributions\n"
             "- Histograms for frequency distributions\n"
             "- Treemaps and Sunburst charts for hierarchical data\n"
@@ -248,19 +221,21 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "      charts.append({'title': 'Professional Chart Title', 'figure': fig, 'type': 'bar'})\n"
             "  except Exception as e:\n"
             "      print(f'Chart failed: {e}')\n\n"
-            "Respond with VALID PYTHON CODE ONLY (no markdown, no explanations, just code).\n"
+            "RESPOND WITH VALID PYTHON CODE ONLY (no markdown, no explanations, just code).\n"
             "Generate as many diverse, professional charts as possible (aim for 15-20+ charts).\n"
+            "CRITICAL: For single-number metrics, KPIs, or gauges, MUST use type='indicator'.\n"
+            "CRITICAL: Do NOT combine multiple KPIs into one figure. Create a SEPARATE chart dictionary for EACH distinct KPI or metric. One indicator per chart only.\n"
+        )
+        
+        system_instruction = (
+            "You are an expert Business Intelligence Dashboard Developer and Python visualization specialist. "
+            "You create professional, executive-ready dashboards with Plotly that are visually stunning, comprehensive, "
+            "and insightful. You generate clean, executable Python code that produces 15-20+ diverse, high-quality charts "
+            "with professional styling. You respond with raw Python code only, no markdown."
         )
 
         try:
-            # We do NOT use response_mime_type="application/json" here because we want python code text
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.7
-            )
-            
-            code = response.text.strip()
+            code = self._generate_content(system_instruction, prompt)
             
             # Remove markdown code blocks if present
             if code.startswith("```python"):
@@ -286,11 +261,9 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         sample_data: str,
         columns: List[str],
     ) -> Dict[str, Any]:
-        """Generate Python code for data quality visualizations that prove data is trustworthy"""
-        system_instruction = "You output only Python code. You define generate_charts(df) that returns a list of dicts with keys title, figure, type. You MUST create: (1) bar chart missing % per column ONLY IF df has any missing values (skip if total missing is 0), (2) gauge overall completeness, (3) bar duplicate vs unique, (4) gauge duplicate %, (5) boxplot numerics, (6) radar data quality score, (7) heatmap of nulls ONLY IF rows<500 AND there are missing values, (8) histogram first numeric, (9) line row count over time if datetime column exists. No explanations, only code."
-        
+        """Generate Python code for data quality visualizations."""
         prompt = (
-            "You are a Data Quality Analyst. Write Python code that defines generate_charts(df) and returns a list of dicts. "
+            "Write Python code that defines generate_charts(df) and returns a list of dicts. "
             "Each dict MUST have: 'title' (string), 'figure' (Plotly figure), 'type' (string e.g. 'bar','box','indicator').\n\n"
             "Data Summary:\n"
             f"{json.dumps(data_summary, indent=2)}\n\n"
@@ -303,14 +276,14 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "  SKIP this chart entirely if df.isnull().sum().sum() == 0 (no missing values). Otherwise: missing_pct = (df.isnull().sum() / len(df) * 100); x=column names, y=missing_pct. Bar chart with go.Bar or px.bar. "
             "Title: 'Missing values by column (%)'. Rotate x labels -45. Add text on bars showing the percentage.\n\n"
             "CHART 2 - Overall completeness KPI (REQUIRED)\n"
-            "  completeness_pct = (1 - df.isnull().sum().sum() / (df.size)) * 100. Use go.Figure with go.Indicator(mode='gauge+number', value=completeness_pct, number={'suffix': '%'}, title={'text': 'Dataset completeness %'}, gauge={'axis': {'range': [0, 100]}, 'bar': {'color': 'green'}}). "
-            "Title: 'Overall completeness'.\n\n"
+            "  completeness_pct = (1 - df.isnull().sum().sum() / (df.size)) * 100. Use go.Indicator(mode='gauge+number', value=completeness_pct, number={'suffix': '%'}, title={'text': 'Dataset completeness %'}, gauge={'axis': {'range': [0, 100]}, 'bar': {'color': 'green'}}). "
+            "Title: 'Overall completeness'. TYPE: 'indicator'.\n\n"
             "CHART 3 - Duplicates (REQUIRED)\n"
             "  n_dup = df.duplicated().sum(); n_uniq = len(df) - n_dup. Bar chart with two bars: 'Duplicates' and 'Unique rows', heights [n_dup, n_uniq]. "
             "Title: 'Duplicate vs unique rows'. Use colors: coral for Duplicates, steelblue for Unique.\n\n"
             "CHART 4 - Duplicate % KPI (REQUIRED)\n"
             "  dup_pct = (df.duplicated().sum() / len(df)) * 100. Use go.Indicator(mode='gauge+number', value=dup_pct, number={'suffix': '%'}, title={'text': 'Duplicate records %'}, gauge={'axis': {'range': [0, 100]}}). "
-            "Title: 'Duplicate records %'.\n\n"
+            "Title: 'Duplicate records %'. TYPE: 'indicator'.\n\n"
             "CHART 5 - Boxplot for numeric columns (REQUIRED if df has numeric columns)\n"
             "  For each numeric column (df.select_dtypes(include=[np.number]).columns), create ONE box plot: px.box(df, y=col_name) or go.Box(y=df[col_name]). "
             "If multiple numeric columns, either one figure with multiple box traces (go.Figure add_trace for each) or one box per column in separate charts. Title: 'Outliers: <column name>' or 'Numeric ranges and outliers'.\n\n"
@@ -333,15 +306,18 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "RULES: Use only pandas, plotly.express as px, plotly.graph_objects as go, numpy as np. Use column names from the list only. "
             "After groupby().size() use .reset_index(name='count'). Wrap each chart in try/except; on failure continue. "
             "Every figure: fig.update_layout(template='plotly_white', height=350 or 400, margin=dict(b=80)). "
-            "Respond with VALID PYTHON CODE ONLY (no markdown, no explanation).\n"
+            "Respond with VALID PYTHON CODE ONLY (no markdown start/end blocks, no explanation).\n"
         )
+        
+        system_instruction = (
+            "You output only Python code. You define generate_charts(df) that returns a list of dicts with keys title, figure, type. "
+            "You MUST create specific data quality charts: missing values, completeness, duplicates, boxplots, radar score, etc. "
+            "No explanations, only code."
+        )
+
         try:
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.3
-            )
-            code = response.text.strip()
+            code = self._generate_content(system_instruction, prompt)
+            
             if code.startswith("```python"):
                 code = code[9:]
             elif code.startswith("```"):
@@ -349,6 +325,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             if code.endswith("```"):
                 code = code[:-3]
             code = code.strip()
+            
             return {"code": code, "columns": columns, "summary": data_summary}
         except Exception as e:
             raise Exception(f"Error generating data quality code: {str(e)}")
@@ -366,7 +343,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         system_instruction = "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. You create only additional, non-duplicate visualizations."
         
         prompt = (
-            "You are an expert Business Intelligence Dashboard Developer. The user already has a dashboard with these chart titles:\n"
+            "The user already has a dashboard with these chart titles:\n"
             f"[{existing_titles_str}]\n\n"
             "Based on the same cleaned data, write Python code to create 3-6 ADDITIONAL charts that are DIFFERENT from the above.\n"
             "Do NOT duplicate or closely repeat the same visualizations or metrics. Choose new angles, different dimensions, and new chart types.\n\n"
@@ -385,13 +362,15 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "- Wrap each chart in try/except and append to list; skip on failure.\n"
             "Respond with VALID PYTHON CODE ONLY (no markdown).\n"
         )
+        
+        system_instruction = (
+            "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. "
+            "You create only additional, non-duplicate visualizations."
+        )
+        
         try:
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.7
-            )
-            code = response.text.strip()
+            code = self._generate_content(system_instruction, prompt)
+            
             if code.startswith("```python"):
                 code = code[9:]
             elif code.startswith("```"):
@@ -399,6 +378,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             if code.endswith("```"):
                 code = code[:-3]
             code = code.strip()
+            
             return {"code": code, "columns": columns, "summary": cleaned_data_summary}
         except Exception as e:
             raise Exception(f"Error generating more dashboard code: {str(e)}")
@@ -424,9 +404,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         if action == "custom" and user_request:
             instruction = f"Follow the user's specific request: {user_request}"
 
-        system_instruction = "You generate minimal, executable Python code for a single Plotly chart. You return only code, no explanation."
-        
-        prompt = f"""You are an expert Plotly developer. Generate Python code that defines a function generate_single_chart(df) which returns ONE chart dict.
+        prompt = f"""Generate Python code that defines a function generate_single_chart(df) which returns ONE chart dict.
 
 Data Summary:
 {json.dumps(cleaned_data_summary, indent=2)}
@@ -454,13 +432,11 @@ CRITICAL RULES:
 
 Respond with VALID PYTHON CODE ONLY (no markdown)."""
 
+        system_instruction = "You generate minimal, executable Python code for a single Plotly chart. You return only code, no explanation."
+
         try:
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.5
-            )
-            code = response.text.strip()
+            code = self._generate_content(system_instruction, prompt)
+            
             if code.startswith("```python"):
                 code = code[9:]
             elif code.startswith("```"):
@@ -473,8 +449,6 @@ Respond with VALID PYTHON CODE ONLY (no markdown)."""
     
     def generate_insights(self, data_summary: Dict[str, Any], charts_data: List[Dict[str, Any]]) -> List[str]:
         """Generate insights based on data and charts"""
-        
-        system_instruction = "You are an expert BI analyst generating actionable business insights."
         
         prompt = f"""Analyze the following data and charts to generate key insights.
 
@@ -496,18 +470,11 @@ Respond in JSON format:
     "insights": ["insight1", "insight2", ...]
 }}"""
 
+        system_instruction = "You are an expert BI analyst generating actionable business insights."
+
         try:
-            # Enforce JSON
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.6,
-                response_schema={"type": "OBJECT", "properties": {"insights": {"type": "ARRAY", "items": {"type": "STRING"}}}}
-            )
-            
-            result = json.loads(response.text)
-            return result.get("insights", [])
-        
+            result = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result).get("insights", [])
         except Exception as e:
             raise Exception(f"Error in insights generation: {str(e)}")
 
@@ -519,9 +486,6 @@ Respond in JSON format:
             {"chart_index": i, "title": c.get("title", "Chart"), "type": c.get("type", "chart")}
             for i, c in enumerate(charts_metadata)
         ]
-        
-        system_instruction = "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."
-        
         prompt = f"""For each of the following dashboard charts, provide a short analysis, key insights, and a clear explanation that would help a reader understand what the chart shows and why it matters.
 
 Charts (title and type):
@@ -546,15 +510,10 @@ Respond in JSON format only:
 }}
 Ensure you have exactly one section per chart, in order (chart_index 0, 1, 2, ...)."""
 
+        system_instruction = "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."
+
         try:
-            response = self._generate(
-                prompt=prompt,
-                system_instruction=system_instruction,
-                temperature=0.5,
-                response_schema={"type": "OBJECT", "properties": {"sections": {"type": "ARRAY", "items": {"type": "OBJECT", "properties": {"chart_index": {"type": "INTEGER"}, "analysis": {"type": "STRING"}, "key_insights": {"type": "ARRAY", "items": {"type": "STRING"}}, "explanation": {"type": "STRING"}}}}}}
-            )
-            result = json.loads(response.text)
-            sections = result.get("sections", [])
-            return sections
+            result = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result).get("sections", [])
         except Exception as e:
             raise Exception(f"Error generating report sections: {str(e)}")

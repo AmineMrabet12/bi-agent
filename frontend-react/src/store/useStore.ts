@@ -20,27 +20,38 @@ export interface AppState {
   sampleData: any[] | null; // First 5 rows (single table upload)
   fullTableData: any[] | null; // Full dataset when user clicks "Load all data"
   tablesData: Record<string, any> | null; // Tables data with summaries + sample_data (multi-table)
-  cleanedDataSummary: any | null; // Summary of clean data
-  cleanedTablesData: Record<string, any> | null; // Tables data of clean tables
+  cleanedDataSummary: any | null;
+  cleanedTablesData: Record<string, any> | null;
   reportSections: any[] | null; // Cached report sections
   reportDashboardKey: string | null; // Key of dashboard this report was generated for
   errorPopupMessage: string | null; // Message for center-screen error popup
+
+  modelingNodes: any[]; // Persist nodes
+  modelingEdges: any[]; // Persist edges
+  dashboards: Record<string, any>; // Persist dashboards per table
+  reports: Record<string, any[]>; // Persist reports per table
+  dataQualityResults: Record<string, any>; // Persist data quality per table
 
   setSessionId: (id: string) => void;
   updateStepStatus: (stepId: string, status: PipelineStep['status'], data?: any) => void;
   setCurrentStep: (step: number) => void;
   setMultiTable: (isMulti: boolean, tables?: string[]) => void;
+  addTable: (tableName: string) => void; // Add a new table (e.g. from join)
+  addTableData: (tableName: string, data: any) => void; // Update/Add data for a table (summary, sample, etc)
   setSelectedTable: (table: string) => void;
   setJoinedTable: (table: any) => void;
-  setDashboard: (dashboard: any) => void;
+  setDashboard: (dashboard: any, tableName?: string) => void;
   setDataSummary: (summary: any) => void;
   setSampleData: (rows: any[] | null) => void;
   setFullTableData: (rows: any[] | null) => void;
   setCleanedDataSummary: (summary: any) => void;
   setTablesData: (tables: Record<string, any> | null) => void;
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
-  setReportCache: (sections: any[], dashboardKey: string) => void;
+  setReportCache: (sections: any[], dashboardKey: string, tableName?: string) => void;
+  setDataQualityResult: (data: any, tableName?: string) => void;
   clearReportCache: () => void;
+  setModelingNodes: (nodes: any[]) => void;
+  setModelingEdges: (edges: any[]) => void;
   setErrorPopup: (message: string | null) => void;
   reset: () => void;
 }
@@ -72,6 +83,11 @@ export const useStore = create<AppState>((set) => ({
   reportSections: null,
   reportDashboardKey: null,
   errorPopupMessage: null,
+  modelingNodes: [],
+  modelingEdges: [],
+  dashboards: {},
+  reports: {},
+  dataQualityResults: {},
 
   setSessionId: (id) => set({ sessionId: id }),
 
@@ -87,11 +103,32 @@ export const useStore = create<AppState>((set) => ({
   setMultiTable: (isMulti, tables = []) =>
     set({ isMultiTable: isMulti, tableNames: tables }),
 
+  addTable: (tableName) =>
+    set((state) => {
+      if (state.tableNames.includes(tableName)) return state;
+      return { tableNames: [...state.tableNames, tableName] };
+    }),
+
+  addTableData: (tableName, data) =>
+    set((state) => ({
+      tablesData: {
+        ...state.tablesData,
+        [tableName]: data,
+      },
+    })),
+
   setSelectedTable: (table) => set({ selectedTable: table }),
 
   setJoinedTable: (table) => set({ joinedTable: table }),
 
-  setDashboard: (dashboard) => set({ dashboard }),
+  setDashboard: (dashboard, tableName) =>
+    set((state) => ({
+      dashboard,
+      dashboards: {
+        ...state.dashboards,
+        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: dashboard
+      }
+    })),
 
   setDataSummary: (summary) => set({ dataSummary: summary }),
   setSampleData: (rows) => set({ sampleData: rows }),
@@ -100,7 +137,25 @@ export const useStore = create<AppState>((set) => ({
   setTablesData: (tables) => set({ tablesData: tables }),
 
   setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
-  setReportCache: (sections, dashboardKey) => set({ reportSections: sections, reportDashboardKey: dashboardKey }),
+
+  setReportCache: (sections, dashboardKey, tableName) =>
+    set((state) => ({
+      reportSections: sections,
+      reportDashboardKey: dashboardKey,
+      reports: {
+        ...state.reports,
+        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: sections
+      }
+    })),
+
+  setDataQualityResult: (data, tableName) =>
+    set((state) => ({
+      dataQualityResults: {
+        ...state.dataQualityResults,
+        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: data
+      }
+    })),
+
   clearReportCache: () =>
     set((state) => ({
       reportSections: null,
@@ -109,6 +164,8 @@ export const useStore = create<AppState>((set) => ({
         s.id === 'report' ? { ...s, status: 'pending' as const } : s
       ),
     })),
+  setModelingNodes: (nodes) => set({ modelingNodes: nodes }),
+  setModelingEdges: (edges) => set({ modelingEdges: edges }),
   setErrorPopup: (message) => set({ errorPopupMessage: message }),
 
   reset: () =>
@@ -130,6 +187,11 @@ export const useStore = create<AppState>((set) => ({
       reportSections: null,
       reportDashboardKey: null,
       errorPopupMessage: null,
+      modelingNodes: [],
+      modelingEdges: [],
+      dashboards: {},
+      reports: {},
+      dataQualityResults: {},
     }),
 }));
 

@@ -21,7 +21,7 @@ pymysql==1.1.0
 psycopg2-binary==2.9.9
 pyodbc==5.0.1
 
-# Gemini API
+# Generative AI
 google-genai
 
 # Visualization
@@ -30,7 +30,5 @@ matplotlib==3.8.2
 seaborn==0.13.0
 
 # Utilities
-python-dotenv==1.0.0
 requests==2.31.0
 aiofiles==23.2.1
-
