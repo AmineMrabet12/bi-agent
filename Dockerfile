@@ -22,6 +22,7 @@ RUN apt-get update && apt-get install -y \
     nginx \
     supervisor \
     gettext-base \
+    netcat-openbsd \
     && rm -rf /var/lib/apt/lists/*
 
 # Prevent Python from buffering stdout and stderr
@@ -29,7 +30,7 @@ ENV PYTHONUNBUFFERED=1
 
 # Copy requirements and install python dependencies
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
 # Copy backend code
 COPY backend/ backend/
