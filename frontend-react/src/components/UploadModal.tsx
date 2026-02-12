@@ -309,16 +309,7 @@ export const UploadModal: React.FC = () => {
                   className="w-full p-2 border border-gray-300 rounded-lg"
                 />
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Database Name</label>
-                <input
-                  type="text"
-                  value={database}
-                  onChange={(e) => setDatabase(e.target.value)}
-                  className="w-full p-2 border border-gray-300 rounded-lg"
-                  placeholder="postgres"
-                />
-              </div>
+
             </div>
 
             <button
