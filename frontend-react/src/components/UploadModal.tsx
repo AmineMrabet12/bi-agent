@@ -62,7 +62,16 @@ export const UploadModal: React.FC = () => {
       // Move to next step (cleaning) or close modal
       setCurrentStep(-1);
     } catch (error: any) {
-      const msg = error.response?.data?.detail || 'Failed to upload file';
+      let msg = 'Failed to upload file';
+      if (error.response) {
+        // Backend replied with an error
+        msg = error.response.data?.detail || `Error ${error.response.status}: ${error.response.statusText}`;
+      } else if (error.request) {
+        // Request made but no response (Network Error)
+        msg = 'Network Error: Cannot reach the backend. Please check your connection.';
+      } else {
+        msg = error.message;
+      }
       setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
       updateStepStatus('upload', 'error');
     } finally {
@@ -194,8 +203,8 @@ export const UploadModal: React.FC = () => {
           <button
             onClick={() => setUploadType('file')}
             className={`flex-1 p-4 rounded-lg border-2 transition-all ${uploadType === 'file'
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 hover:border-gray-300'
+              ? 'border-blue-500 bg-blue-50'
+              : 'border-gray-200 hover:border-gray-300'
               }`}
           >
             <FileText className="w-8 h-8 mx-auto mb-2 text-gray-700" />
@@ -204,8 +213,8 @@ export const UploadModal: React.FC = () => {
           <button
             onClick={() => setUploadType('sql')}
             className={`flex-1 p-4 rounded-lg border-2 transition-all ${uploadType === 'sql'
-                ? 'border-blue-500 bg-blue-50'
-                : 'border-gray-200 hover:border-gray-300'
+              ? 'border-blue-500 bg-blue-50'
+              : 'border-gray-200 hover:border-gray-300'
               }`}
           >
             <Database className="w-8 h-8 mx-auto mb-2 text-gray-700" />
