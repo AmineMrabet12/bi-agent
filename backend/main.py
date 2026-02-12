@@ -30,10 +30,16 @@ app.add_middleware(
 
 # Initialize services
 data_processor = DataProcessor()
-bi_agent = BIAgent(
-    api_key=os.getenv("GEMINI_API_KEY"),
-    model=os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
-)
+
+try:
+    bi_agent = BIAgent(
+        api_key=os.getenv("GEMINI_API_KEY"),
+        model=os.getenv("GEMINI_MODEL", "gemini-3-flash-preview")
+    )
+except Exception as e:
+    print(f"WARNING: Failed to initialize BIAgent: {e}")
+    bi_agent = None
+
 dashboard_generator = DashboardGenerator()
 
 # In-memory storage (in production, use Redis or database)

@@ -1,5 +1,6 @@
 import os
-import google.generativeai as genai
+from google import genai
+from google.genai import types
 from typing import Dict, Any, List
 import json
 import pandas as pd
@@ -11,23 +12,26 @@ class BIAgent:
     """BI Agent using Google Gemini API for data analysis and reasoning"""
     
     def __init__(self, api_key: str = None, model: str = "gemini-3-flash-preview"):
-        self.api_key = api_key or os.getenv("GEMINI_API_KEY")
+        self.api_key = api_key or os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
         if not self.api_key:
-            raise ValueError("GEMINI_API_KEY is required")
+            raise ValueError("GEMINI_API_KEY or GOOGLE_API_KEY is required")
         
-        genai.configure(api_key=self.api_key)
+        self.client = genai.Client(api_key=self.api_key)
         self.model_name = model
     
     def _generate_content(self, system_instruction: str, prompt: str, json_mode: bool = False) -> str:
         """Helper to generate content with Gemini"""
-        model = genai.GenerativeModel(
-            model_name=self.model_name,
+        config = types.GenerateContentConfig(
             system_instruction=system_instruction,
-            generation_config={"response_mime_type": "application/json"} if json_mode else {}
+            response_mime_type="application/json" if json_mode else "text/plain"
         )
         
         try:
-            response = model.generate_content(prompt)
+            response = self.client.models.generate_content(
+                model=self.model_name,
+                contents=prompt,
+                config=config
+            )
             return response.text
         except Exception as e:
             raise Exception(f"Gemini API Error: {str(e)}")

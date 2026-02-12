@@ -2,6 +2,8 @@ version: '3.8'
 
 services:
   backend:
+    platform: linux/amd64
+    image: europe-west9-docker.pkg.dev/gen-lang-client-0094554602/bi-agent-docker-container/backend:latest
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -15,9 +17,13 @@ services:
     command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 
   frontend:
+    platform: linux/amd64
+    image: europe-west9-docker.pkg.dev/gen-lang-client-0094554602/bi-agent-docker-container/frontend:latest
     build:
       context: ./frontend-react
     ports:
-      - "8080:80"
+      - "8080:8080"
+    environment:
+      - BACKEND_URL=http://backend:8000
     depends_on:
       - backend

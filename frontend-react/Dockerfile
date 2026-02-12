@@ -13,8 +13,13 @@ RUN npm run build
 FROM nginx:alpine
 
 COPY --from=build /app/dist /usr/share/nginx/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Copy the template instead of the final config
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 
-EXPOSE 80
+ENV PORT=8080
+EXPOSE 8080
 
+# Nginx image automatically runs envsubst on files in /etc/nginx/templates/
+# if they end in .template, outputting them to /etc/nginx/conf.d/
+# removing the .template suffix.
 CMD ["nginx", "-g", "daemon off;"]
