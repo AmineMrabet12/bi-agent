@@ -1,6 +1,10 @@
-import os
-from google import genai
-from google.genai import types
+try:
+    from google import genai
+    from google.genai import types
+except ImportError as e:
+    print(f"CRITICAL WARNING: Failed to import google-genai: {e}")
+    genai = None
+    types = None
 from typing import Dict, Any, List
 import json
 import pandas as pd
@@ -11,20 +15,28 @@ load_dotenv()
 class BIAgent:
     """BI Agent using Google Gemini API (google-genai SDK) for data analysis and reasoning"""
     
-    def __init__(self, api_key: str = None, model: str = "gemini-1.5-flash"):
-        self.api_key = api_key or os.getenv("GOOGLE_API_KEY")
+    def __init__(self, api_key: str = None, model: str = "gemini-3-flash-preview"):
+        self.api_key = api_key or os.getenv("GEMINI_API_KEY")
+        # self.api_key = api_key or os.getenv("GOOGLE_API_KEY")
         if not self.api_key:
-            print("WARNING: GOOGLE_API_KEY is missing. AI features will fail.")
+            print("WARNING: GEMINI_API_KEY is missing. AI features will fail.")
+            self.client = None
+        elif genai is None:
+            print("WARNING: google-genai library not loaded. AI features will fail.")
             self.client = None
         else:
-            self.client = genai.Client(api_key=self.api_key)
+            try:
+                self.client = genai.Client(api_key=self.api_key)
+            except Exception as e:
+                print(f"WARNING: Failed to initialize genai.Client: {e}")
+                self.client = None
             
         self.model_name = model
     
     def _generate(self, prompt: str, system_instruction: str = None, response_schema=None, temperature: float = None):
         """Helper to generate content using the generic client"""
         if not self.client:
-            raise ValueError("GOOGLE_API_KEY is missing")
+            raise ValueError("GEMINI_API_KEY is missing")
             
         config = types.GenerateContentConfig(
             system_instruction=system_instruction,
