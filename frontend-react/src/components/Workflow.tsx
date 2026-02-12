@@ -62,13 +62,13 @@ export const Workflow: React.FC = () => {
       setCurrentStep(-1);
       return;
     }
-    
+
     // Don't allow clicking on skipped steps (they're informational only), except Data Quality (2) and Clean Data (3) — user can open them to run later
     if (steps[index].status === 'skipped' && index !== 2 && index !== 3) {
-      toast.info(`${steps[index].name} was skipped (not needed for this workflow)`);
+      toast(`${steps[index].name} was skipped (not needed for this workflow)`, { icon: 'ℹ️' });
       return;
     }
-    
+
     // Always allow clicking on the first step (upload)
     // For other steps, allow if previous is completed/skipped or if it's the current step
     // Exception: allow opening Dashboard (step 4) even when Cleaning (step 3) is pending — user can skip cleaning and generate dashboard from original data, then come back to clean and regenerate later
@@ -76,7 +76,7 @@ export const Workflow: React.FC = () => {
       steps[index - 1].status === 'completed' ||
       steps[index - 1].status === 'skipped' ||
       (index === 4 && steps[3].status === 'pending');
-    
+
     if (prevStepDone || index === currentStep) {
       setCurrentStep(index);
     } else {
@@ -93,7 +93,7 @@ export const Workflow: React.FC = () => {
   if (currentStep === 5) {
     return <ReportView />;
   }
-  
+
   // If dashboard is completed but user is not on dashboard step, show workflow
   // (This allows going back from completed dashboard)
 
@@ -252,8 +252,8 @@ export const Workflow: React.FC = () => {
 
         {/* Original Data Summary - Show after upload */}
         {steps[0].status === 'completed' && (dataSummary || tablesData) && (
-          <DataSummary 
-            summary={dataSummary} 
+          <DataSummary
+            summary={dataSummary}
             isMultiTable={isMultiTable}
             tableName={selectedTable || undefined}
             tablesData={tablesData || undefined}
@@ -263,8 +263,8 @@ export const Workflow: React.FC = () => {
 
         {/* Cleaned Data Summary - Show after cleaning */}
         {steps[3].status === 'completed' && (cleanedDataSummary || cleanedTablesData) && (
-          <DataSummary 
-            summary={cleanedDataSummary} 
+          <DataSummary
+            summary={cleanedDataSummary}
             isMultiTable={isMultiTable}
             tableName={selectedTable || undefined}
             tablesData={cleanedTablesData || undefined}

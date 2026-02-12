@@ -13,11 +13,11 @@ export const UploadModal: React.FC = () => {
     // User can click the box again to reopen
     setCurrentStep(-1);
   };
-  
+
   const [uploadType, setUploadType] = useState<'file' | 'sql'>('file');
   const [file, setFile] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
-  
+
   // SQL connection state
   const [dbType, setDbType] = useState('postgresql');
   const [host, setHost] = useState('localhost');
@@ -43,7 +43,7 @@ export const UploadModal: React.FC = () => {
       const result = await uploadFile(file);
       setSessionId(result.session_id);
       updateStepStatus('upload', 'completed', result);
-      
+
       // Store data summary and first 5 rows (single table)
       if (result.summary) {
         useStore.getState().setDataSummary(result.summary);
@@ -57,7 +57,7 @@ export const UploadModal: React.FC = () => {
         // Single file upload - skip modeling step
         updateStepStatus('modeling', 'skipped');
       }
-      
+
       toast.success('File uploaded successfully!');
       // Move to next step (cleaning) or close modal
       setCurrentStep(-1);
@@ -74,7 +74,7 @@ export const UploadModal: React.FC = () => {
     setLoading(true);
     try {
       let connString = connectionString;
-      
+
       if (!connString) {
         const portPart = port ? `:${port}` : '';
         if (dbType === 'postgresql') {
@@ -143,7 +143,7 @@ export const UploadModal: React.FC = () => {
 
       setSessionId(result.session_id);
       updateStepStatus('upload', 'completed', result);
-      
+
       // Store data summary (for multi-table, store all tables data)
       if (result.is_multi_table && result.tables) {
         // Store all tables data for multi-table scenario
@@ -161,7 +161,7 @@ export const UploadModal: React.FC = () => {
         useStore.getState().setDataSummary(result.summary);
         useStore.getState().setTablesData(null);
       }
-      
+
       if (result.is_multi_table) {
         setMultiTable(true, result.table_names || []);
         useStore.getState().setSampleData(null);
@@ -173,7 +173,7 @@ export const UploadModal: React.FC = () => {
         // Single file upload - skip modeling step
         updateStepStatus('modeling', 'skipped');
       }
-      
+
       toast.success('Tables loaded successfully!');
       // Move to next step (cleaning) or close modal
       setCurrentStep(-1);
@@ -193,22 +193,20 @@ export const UploadModal: React.FC = () => {
         <div className="flex gap-4">
           <button
             onClick={() => setUploadType('file')}
-            className={`flex-1 p-4 rounded-lg border-2 transition-all ${
-              uploadType === 'file'
+            className={`flex-1 p-4 rounded-lg border-2 transition-all ${uploadType === 'file'
                 ? 'border-blue-500 bg-blue-50'
                 : 'border-gray-200 hover:border-gray-300'
-            }`}
+              }`}
           >
             <FileText className="w-8 h-8 mx-auto mb-2 text-gray-700" />
             <span className="font-semibold text-gray-800">File Upload</span>
           </button>
           <button
             onClick={() => setUploadType('sql')}
-            className={`flex-1 p-4 rounded-lg border-2 transition-all ${
-              uploadType === 'sql'
+            className={`flex-1 p-4 rounded-lg border-2 transition-all ${uploadType === 'sql'
                 ? 'border-blue-500 bg-blue-50'
                 : 'border-gray-200 hover:border-gray-300'
-            }`}
+              }`}
           >
             <Database className="w-8 h-8 mx-auto mb-2 text-gray-700" />
             <span className="font-semibold text-gray-800">SQL Database</span>
@@ -295,12 +293,21 @@ export const UploadModal: React.FC = () => {
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-1">Password</label>
                 <input
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full p-2 border border-gray-300 rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-1">Database Name</label>
+                <input
+                  type="text"
+                  value={database}
+                  onChange={(e) => setDatabase(e.target.value)}
+                  className="w-full p-2 border border-gray-300 rounded-lg"
+                  placeholder="postgres"
                 />
               </div>
             </div>

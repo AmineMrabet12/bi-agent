@@ -20,6 +20,8 @@ export interface AppState {
   sampleData: any[] | null; // First 5 rows (single table upload)
   fullTableData: any[] | null; // Full dataset when user clicks "Load all data"
   tablesData: Record<string, any> | null; // Tables data with summaries + sample_data (multi-table)
+  cleanedDataSummary: any | null; // Summary of clean data
+  cleanedTablesData: Record<string, any> | null; // Tables data of clean tables
   reportSections: any[] | null; // Cached report sections
   reportDashboardKey: string | null; // Key of dashboard this report was generated for
   errorPopupMessage: string | null; // Message for center-screen error popup
@@ -72,31 +74,31 @@ export const useStore = create<AppState>((set) => ({
   errorPopupMessage: null,
 
   setSessionId: (id) => set({ sessionId: id }),
-  
+
   updateStepStatus: (stepId, status, data) =>
     set((state) => ({
       steps: state.steps.map((step) =>
         step.id === stepId ? { ...step, status, data } : step
       ),
     })),
-  
+
   setCurrentStep: (step) => set({ currentStep: step }),
-  
+
   setMultiTable: (isMulti, tables = []) =>
     set({ isMultiTable: isMulti, tableNames: tables }),
-  
+
   setSelectedTable: (table) => set({ selectedTable: table }),
-  
+
   setJoinedTable: (table) => set({ joinedTable: table }),
-  
+
   setDashboard: (dashboard) => set({ dashboard }),
-  
+
   setDataSummary: (summary) => set({ dataSummary: summary }),
   setSampleData: (rows) => set({ sampleData: rows }),
   setFullTableData: (rows) => set({ fullTableData: rows }),
   setCleanedDataSummary: (summary) => set({ cleanedDataSummary: summary }),
   setTablesData: (tables) => set({ tablesData: tables }),
-  
+
   setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
   setReportCache: (sections, dashboardKey) => set({ reportSections: sections, reportDashboardKey: dashboardKey }),
   clearReportCache: () =>
