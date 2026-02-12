@@ -13,7 +13,7 @@ import toast from 'react-hot-toast';
 import { ChevronDown, ChevronUp, Table2, Loader2, Database } from 'lucide-react';
 
 export const Workflow: React.FC = () => {
-  const { steps, currentStep, setCurrentStep, setErrorPopup, dashboard, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
+  const { steps, currentStep, setCurrentStep, setErrorPopup, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
   const [showFirst5Rows, setShowFirst5Rows] = useState(false);
   const [showLoadConfirm, setShowLoadConfirm] = useState(false);
   const [loadMeta, setLoadMeta] = useState<{ row_count: number; column_count: number; memory_mb: number } | null>(null);
