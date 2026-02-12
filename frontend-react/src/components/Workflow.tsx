@@ -20,21 +20,27 @@ export const Workflow: React.FC = () => {
   const [loadMeta, setLoadMeta] = useState<{ row_count: number; column_count: number; memory_mb: number } | null>(null);
   const [loadingMeta, setLoadingMeta] = useState(false);
   const [loadingFull, setLoadingFull] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [rowsPerPage] = useState(50);
 
   const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
 
   useEffect(() => {
     setFullTableData(null);
+    setCurrentPage(1);
   }, [selectedTable, setFullTableData]);
 
   const handleLoadAllClick = async () => {
+    console.log('handleLoadAllClick called', { sessionId, tableName });
     if (!sessionId) return;
     setLoadingMeta(true);
     try {
       const meta = await getDataMeta(sessionId, tableName);
+      console.log('getDataMeta result:', meta);
       setLoadMeta(meta);
       setShowLoadConfirm(true);
     } catch (e: any) {
+      console.error('getDataMeta failed:', e);
       setErrorPopup(e.response?.data?.detail || 'Failed to get data size');
     } finally {
       setLoadingMeta(false);
@@ -42,15 +48,27 @@ export const Workflow: React.FC = () => {
   };
 
   const handleConfirmLoad = async () => {
+    console.log('handleConfirmLoad called');
     if (!sessionId) return;
     setLoadingFull(true);
     try {
+      console.log('Calling getFullData...');
       const res = await getFullData(sessionId, tableName);
-      setFullTableData(res.rows || []);
+      console.log('getFullData response:', res);
+
+      if (res && res.rows && Array.isArray(res.rows)) {
+        console.log(`Setting fullTableData with ${res.rows.length} rows`);
+        setFullTableData(res.rows);
+        toast.success(`Loaded ${res.rows.length} rows`);
+      } else {
+        console.warn('getFullData returned invalid data:', res);
+        toast.error('Received empty or invalid data from server');
+      }
+
       setShowLoadConfirm(false);
       setLoadMeta(null);
-      toast.success(`Loaded ${(res.rows || []).length} rows`);
     } catch (e: any) {
+      console.error('getFullData failed:', e);
       setErrorPopup(e.response?.data?.detail || 'Failed to load full data');
     } finally {
       setLoadingFull(false);
@@ -170,54 +188,83 @@ export const Workflow: React.FC = () => {
               </button>
               {showFirst5Rows && (
                 <div className="px-4 pb-4 pt-3 mt-1 border-t border-white/10">
-                  {/* Single scrollable table: first 5 when sample, all rows when full data loaded */}
-                  <div className={`rounded-lg border border-white/20 overflow-x-auto bg-white/5 p-0 ${isScrollable ? 'overflow-y-auto max-h-80' : ''}`}>
-                    <table className="w-full text-sm text-left border-collapse">
-                      <thead className={`text-white ${isScrollable ? 'sticky top-0 z-10' : ''}`}>
-                        <tr
-                          className={isScrollable ? 'bg-white/25 shadow-[0_1px_0_0_rgba(255,255,255,0.1)]' : 'bg-white/10'}
-                          style={isScrollable ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' } : undefined}
-                        >
-                          {columns.map((col) => (
-                            <th key={col} className="px-3 py-2 font-semibold whitespace-nowrap">{col}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody className="text-gray-200">
-                        {displayData.map((row: any, i: number) => (
-                          <tr key={i} className="border-t border-white/10 hover:bg-white/5">
+                  <ErrorBoundary componentName="DataTable">
+                    {/* Single scrollable table: first 5 when sample, all rows when full data loaded */}
+                    <div className={`rounded-lg border border-white/20 overflow-x-auto bg-white/5 p-0 ${isScrollable ? 'overflow-y-auto max-h-80' : ''}`}>
+                      <table className="w-full text-sm text-left border-collapse">
+                        <thead className={`text-white ${isScrollable ? 'sticky top-0 z-10' : ''}`}>
+                          <tr
+                            className={isScrollable ? 'bg-white/25 shadow-[0_1px_0_0_rgba(255,255,255,0.1)]' : 'bg-white/10'}
+                            style={isScrollable ? { backdropFilter: 'blur(20px)', WebkitBackdropFilter: 'blur(20px)' } : undefined}
+                          >
                             {columns.map((col) => (
-                              <td key={col} className="px-3 py-2 whitespace-nowrap max-w-xs truncate" title={String(row[col] ?? '')}>
-                                {row[col] != null ? String(row[col]) : '—'}
-                              </td>
+                              <th key={col} className="px-3 py-2 font-semibold whitespace-nowrap">{col}</th>
                             ))}
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                  {/* Buttons - bottom right, below the table */}
-                  <div className="flex justify-end mt-3">
-                    {!fullTableData?.length ? (
-                      <button
-                        type="button"
-                        onClick={handleLoadAllClick}
-                        disabled={loadingMeta || !sessionId}
-                        className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50"
-                      >
-                        {loadingMeta ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
-                        Load all data
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setFullTableData(null)}
-                        className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
-                      >
-                        Show first 5 rows only
-                      </button>
-                    )}
-                  </div>
+                        </thead>
+                        <tbody className="text-gray-200">
+                          {displayData.slice((currentPage - 1) * rowsPerPage, currentPage * rowsPerPage).map((row: any, i: number) => (
+                            <tr key={i} className="border-t border-white/10 hover:bg-white/5">
+                              {columns.map((col) => (
+                                <td key={col} className="px-3 py-2 whitespace-nowrap max-w-xs truncate" title={String(row[col] ?? '')}>
+                                  {row[col] != null ? String(row[col]) : '—'}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    {/* Buttons - bottom right, below the table */}
+                    <div className="flex justify-between items-center mt-3">
+                      {/* Pagination Controls */}
+                      <div className="flex items-center gap-2 text-sm text-white/80">
+                        {fullTableData?.length && (
+                          <>
+                            <button
+                              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
+                              disabled={currentPage === 1}
+                              className="px-2 py-1 rounded hover:bg-white/10 disabled:opacity-50"
+                            >
+                              Prev
+                            </button>
+                            <span>
+                              Page {currentPage} of {Math.ceil(displayData.length / rowsPerPage)}
+                            </span>
+                            <button
+                              onClick={() => setCurrentPage(p => Math.min(Math.ceil(displayData.length / rowsPerPage), p + 1))}
+                              disabled={currentPage >= Math.ceil(displayData.length / rowsPerPage)}
+                              className="px-2 py-1 rounded hover:bg-white/10 disabled:opacity-50"
+                            >
+                              Next
+                            </button>
+                          </>
+                        )}
+                      </div>
+
+                      <div className="flex gap-2">
+                        {!fullTableData?.length ? (
+                          <button
+                            type="button"
+                            onClick={handleLoadAllClick}
+                            disabled={loadingMeta || !sessionId}
+                            className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50"
+                          >
+                            {loadingMeta ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
+                            Load all data
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => { setFullTableData(null); setCurrentPage(1); }}
+                            className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
+                          >
+                            Show first 5 rows only
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </ErrorBoundary>
                 </div>
               )}
             </div>

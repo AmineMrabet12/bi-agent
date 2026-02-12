@@ -382,10 +382,17 @@ async def get_data_meta(request: Dict[str, Any]):
         if df.empty:
             raise HTTPException(status_code=404, detail=f"Data not found for session {session_id} table {table_name}")
 
+        # Calculate memory usage
+        memory_usage = df.memory_usage(deep=True).sum()
+        memory_mb = round(memory_usage / (1024 * 1024), 2)
+        
         return {
             "columns": list(df.columns),
             "dtypes": {col: str(dtype) for col, dtype in df.dtypes.items()},
             "shape": df.shape,
+            "row_count": df.shape[0],
+            "column_count": df.shape[1],
+            "memory_mb": memory_mb
         }
     except HTTPException:
         raise
@@ -1015,14 +1022,22 @@ async def get_full_data(request: Dict[str, Any]):
     try:
         session_id = request.get("session_id")
         table_name = request.get("table_name")
+        print(f"DEBUG: get_full_data called for session {session_id}, table {table_name}")
+        
         if not session_id:
             raise HTTPException(status_code=400, detail="session_id is required")
         session_data = data_storage.get(session_id, {})
         if session_data.get("is_multi_table") and not table_name:
             raise HTTPException(status_code=400, detail="table_name is required for multi-table sessions")
-        df, _ = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+
+        df, is_multi = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+        print(f"DEBUG: Retreived dataframe with shape {df.shape}")
+        
         records = df.to_dict(orient="records")
+        print(f"DEBUG: Converted to {len(records)} records")
+        
         records = convert_numpy_types(records)
+        print(f"DEBUG: Converted numpy types")
         return {"rows": records, "columns": list(df.columns)}
     except HTTPException:
         raise
