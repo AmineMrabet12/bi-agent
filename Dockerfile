@@ -7,15 +7,21 @@ COPY frontend-react/ ./
 # Build the app to generate static files in /app/dist
 RUN npm run build
 
-# Stage 2: Serve with FastAPI Backend
+# Stage 2: Serve with Nginx + FastAPI (Supervisor)
 FROM python:3.10-slim
 
 # Set working directory
 WORKDIR /app
 
 # Install system dependencies
+# nginx: for reverse proxy
+# supervisor: to manage multiple processes
+# gettext-base: for envsubst
 RUN apt-get update && apt-get install -y \
     build-essential \
+    nginx \
+    supervisor \
+    gettext-base \
     && rm -rf /var/lib/apt/lists/*
 
 # Prevent Python from buffering stdout and stderr
@@ -28,9 +34,16 @@ RUN pip install --no-cache-dir -r requirements.txt
 # Copy backend code
 COPY backend/ backend/
 
-# Copy frontend build artifacts from Stage 1 to backend static folder
-# We place them in /app/backend/static to be served by FastAPI
+# Copy frontend build artifacts from Stage 1 into backend static folder
 COPY --from=frontend-builder /app/dist /app/backend/static
+
+# Copy configuration files
+COPY supervisord.conf /etc/supervisor/conf.d/supervisord.conf
+COPY nginx.conf /etc/nginx/nginx.conf.template
+
+# Copy startup script
+COPY start.sh .
+RUN chmod +x start.sh
 
 # Expose port (Cloud Run sets PORT env var)
 EXPOSE 8080
@@ -38,10 +51,5 @@ EXPOSE 8080
 # Environment variables
 ENV PORT=8080
 
-# Run FastAPI app
-# We run from /app/backend so imports work, but pointing to main:app
-WORKDIR /app/backend
-COPY start.sh .
-RUN chmod +x start.sh
-
+# Start Supervisor
 CMD ["./start.sh"]
