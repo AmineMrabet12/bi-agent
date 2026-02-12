@@ -30,12 +30,24 @@ app.add_middleware(
 )
 
 # Initialize services
-data_processor = DataProcessor()
-bi_agent = BIAgent(
-    api_key=os.getenv("GOOGLE_API_KEY"),
-    model=os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
-)
-dashboard_generator = DashboardGenerator()
+print("Initializing Services...")
+data_processor = None
+bi_agent = None
+dashboard_generator = None
+
+try:
+    data_processor = DataProcessor()
+    bi_agent = BIAgent(
+        api_key=os.getenv("GEMINI_API_KEY"),
+        model=os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+    )
+    dashboard_generator = DashboardGenerator()
+    print("Services initialized successfully.")
+except Exception as e:
+    print(f"CRITICAL ERROR during service initialization: {e}")
+    # We don't raise here to allow the app to start (and return 500s for API calls) specific to services
+    import traceback
+    traceback.print_exc()
 
 # In-memory storage (in production, use Redis or database)
 data_storage = {}
