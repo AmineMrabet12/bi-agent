@@ -13,10 +13,10 @@ interface DataSummaryProps {
   onReanalyze?: () => void; // When set, show "Re-analyze for cleaning" button (used for cleaned summary)
 }
 
-export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable, tableName, tablesData, title = 'Data Summary', isCleaned = false, onReanalyze }) => {
+export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable, tablesData, title = 'Data Summary', isCleaned = false, onReanalyze }) => {
   const { tableNames, selectedTable, setSelectedTable } = useStore();
   const [selectedTableForSummary, setSelectedTableForSummary] = useState(selectedTable || tableNames[0] || '');
-  
+
   // Update selected table when store changes
   useEffect(() => {
     if (selectedTable && selectedTable !== selectedTableForSummary) {
@@ -25,7 +25,7 @@ export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable,
       setSelectedTableForSummary(tableNames[0]);
     }
   }, [selectedTable, tableNames]);
-  
+
   // For multi-table, get summary from selected table
   let displaySummary = summary;
   if (isMultiTable && tablesData && selectedTableForSummary) {
@@ -34,20 +34,20 @@ export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable,
       displaySummary = tableData.summary;
     }
   }
-  
+
   if (!displaySummary) return null;
 
   const shape = displaySummary.shape || [0, 0];
   const rows = shape[0] || 0;
   const columns = shape[1] || 0;
-  
+
   // Calculate total missing values
   const missingValues = displaySummary.missing_values || {};
   const totalMissing = Object.values(missingValues).reduce((sum: number, val: any) => sum + (val || 0), 0);
-  
+
   // Calculate duplicates
   const duplicates = displaySummary.duplicates || 0;
-  
+
   // Memory usage (in MB)
   const memoryUsage = displaySummary.memory_usage || 0;
   const memoryMB = (memoryUsage / (1024 * 1024)).toFixed(2);

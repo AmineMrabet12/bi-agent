@@ -16,10 +16,10 @@ export const CleaningModal: React.FC = () => {
   const [isAnalyzingCleaned, setIsAnalyzingCleaned] = useState(false);
 
   const isOpen = currentStep === 3;
-  
+
   // Check if cleaned data exists
-  const hasCleanedData = isMultiTable 
-    ? (cleanedTablesData && Object.keys(cleanedTablesData).length > 0)
+  const hasCleanedData = isMultiTable
+    ? (!!cleanedTablesData && Object.keys(cleanedTablesData).length > 0)
     : !!cleanedDataSummary;
 
   // Initialize useCleanedData based on whether cleaned data exists when modal opens
@@ -29,7 +29,7 @@ export const CleaningModal: React.FC = () => {
       setUseCleanedData(true);
     }
   }, [isOpen, hasCleanedData]);
-  
+
   const onClose = () => {
     // Close the modal by setting currentStep to -1
     setCurrentStep(-1);
@@ -47,7 +47,7 @@ export const CleaningModal: React.FC = () => {
 
     // Determine if we should analyze cleaned data
     const shouldUseCleaned = useCleanedData && hasCleanedData;
-    
+
     if (shouldUseCleaned && !hasCleanedData) {
       setErrorPopup('No cleaned data found. Please apply cleaning operations first.');
       return;
@@ -56,7 +56,7 @@ export const CleaningModal: React.FC = () => {
     setLoading(true);
     setIsAnalyzingCleaned(shouldUseCleaned);
     updateStepStatus('cleaning', 'in_progress');
-    
+
     try {
       const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
       const result = await analyzeData(sessionId, tableName, shouldUseCleaned, userRequest.trim() || undefined);
@@ -81,7 +81,7 @@ export const CleaningModal: React.FC = () => {
     try {
       // Get operations from either 'operations' or 'cleaning_operations' key
       const allOperations = analysis.operations || analysis.cleaning_operations || [];
-      const operations = allOperations.filter((op: any, idx: number) =>
+      const operations = allOperations.filter((_: any, idx: number) =>
         selectedOperations.includes(`op_${idx}`)
       );
 
@@ -93,7 +93,7 @@ export const CleaningModal: React.FC = () => {
 
       const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
       const result = await applyCleaning(sessionId, operations, tableName);
-      
+
       // Store cleaned data summary
       if (isMultiTable && tableName && result.summary) {
         // For multi-table: update cleanedTablesData
@@ -115,7 +115,7 @@ export const CleaningModal: React.FC = () => {
         // Single table: store cleaned summary
         useStore.getState().setCleanedDataSummary(result.summary);
       }
-      
+
       updateStepStatus('cleaning', 'completed', result);
       toast.success('Data cleaning applied successfully!');
       // Reset analysis to allow re-analysis of cleaned data
@@ -254,7 +254,7 @@ export const CleaningModal: React.FC = () => {
             {/* Check for operations (backend returns 'operations', not 'cleaning_operations') */}
             {(() => {
               const operations = analysis.operations || analysis.cleaning_operations || [];
-              
+
               if (operations.length === 0) {
                 return (
                   <div className="bg-blue-50 border border-blue-200 rounded-lg p-6 text-center">
@@ -277,11 +277,10 @@ export const CleaningModal: React.FC = () => {
                     {operations.map((op: any, index: number) => (
                       <div
                         key={index}
-                        className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${
-                          selectedOperations.includes(`op_${index}`)
+                        className={`border-2 rounded-lg p-4 cursor-pointer transition-all ${selectedOperations.includes(`op_${index}`)
                             ? 'border-blue-500 bg-blue-50'
                             : 'border-gray-200 hover:border-gray-300'
-                        }`}
+                          }`}
                         onClick={() => toggleOperation(index)}
                       >
                         <div className="flex items-start gap-3">
@@ -367,7 +366,7 @@ export const CleaningModal: React.FC = () => {
               {(() => {
                 const operations = analysis.operations || analysis.cleaning_operations || [];
                 const hasOperations = operations.length > 0;
-                
+
                 if (!hasOperations) {
                   // No operations needed - allow skipping to dashboard
                   return (
@@ -386,7 +385,7 @@ export const CleaningModal: React.FC = () => {
                     </button>
                   );
                 }
-                
+
                 return (
                   <button
                     onClick={handleApplyCleaning}

@@ -7,7 +7,7 @@ import { ChartActionModal } from './ChartActionModal';
 import toast from 'react-hot-toast';
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, clearReportCache, setErrorPopup, setSelectedTable } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
   const [selectedTableForDashboard, setSelectedTableForDashboard] = useState(selectedTable || tableNames[0] || '');

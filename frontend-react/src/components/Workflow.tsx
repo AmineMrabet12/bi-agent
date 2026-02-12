@@ -14,7 +14,7 @@ import { ChevronDown, ChevronUp, Table2, Loader2, Database, Sparkles } from 'luc
 import { ErrorBoundary } from './ErrorBoundary';
 
 export const Workflow: React.FC = () => {
-  const { steps, currentStep, setCurrentStep, setErrorPopup, dashboard, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
+  const { steps, currentStep, setCurrentStep, setErrorPopup, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
   const [showFirst5Rows, setShowFirst5Rows] = useState(false);
   const [showLoadConfirm, setShowLoadConfirm] = useState(false);
   const [loadMeta, setLoadMeta] = useState<{ row_count: number; column_count: number; memory_mb: number } | null>(null);
@@ -66,7 +66,7 @@ export const Workflow: React.FC = () => {
 
     // Don't allow clicking on skipped steps (they're informational only), except Data Quality (2) and Clean Data (3) — user can open them to run later
     if (steps[index].status === 'skipped' && index !== 2 && index !== 3) {
-      toast.info(`${steps[index].name} was skipped (not needed for this workflow)`);
+      toast(`${steps[index].name} was skipped (not needed for this workflow)`, { icon: 'ℹ️' });
       return;
     }
 

@@ -53,7 +53,7 @@ const statusConfig = {
   },
 };
 
-export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, isActive, totalSteps = 6 }) => {
+export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, isActive }) => {
   const config = statusConfig[step.status];
   const Icon = icons[step.id as keyof typeof icons] || Circle;
   const StatusIcon = config.icon;
@@ -106,7 +106,7 @@ export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, 
             ✓ Success
           </motion.div>
         )}
-        
+
         {/* Skipped Badge */}
         {step.status === 'skipped' && (
           <motion.div
