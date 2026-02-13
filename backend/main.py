@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 from services.data_processor import DataProcessor, convert_numpy_types
 from services.bi_agent import BIAgent
-from services.dashboard_generator import DashboardGenerator, clean_figure_dict
+from services.dashboard_generator import DashboardGenerator
 from models.schemas import DataSource, CleaningProposal, DashboardResponse
 
 load_dotenv()
@@ -491,13 +491,13 @@ async def generate_dashboard(request: Dict[str, Any]):
                 detail=f"Error generating dashboard code with BI Agent: {str(e)}. Please check your OpenAI API key and ensure you have sufficient credits."
             )
         
-        # Execute the generated code to create dashboard
-        dashboard = dashboard_generator.generate_dashboard(df, agent_code_result)
+        # Execute the generated code to create dashboard data
+        dashboard_data = dashboard_generator.generate_dashboard(df, agent_code_result)
         
         # Check if execution failed or returned no charts
-        charts = dashboard.get("charts", [])
+        charts = dashboard_data.get("charts", [])
         if not charts:
-            error_msg = dashboard.get("error", "Unknown error: No charts were generated")
+            error_msg = dashboard_data.get("error", "Unknown error: No charts were generated")
             print(f"Dashboard generation failed: {error_msg}")
             raise HTTPException(
                 status_code=500,
@@ -506,40 +506,29 @@ async def generate_dashboard(request: Dict[str, Any]):
         
         # Generate insights
         try:
-            charts_data = [{"type": c.get("type", "unknown"), "title": c.get("title", "Untitled")} for c in dashboard["charts"]]
-            insights = bi_agent.generate_insights(cleaned_summary, charts_data)
+            # Create simplified chart metadata for insights generation
+            charts_meta = [{"type": c.get("type", "unknown"), "title": c.get("title", "Untitled"), "description": c.get("description", "")} for c in charts]
+            insights = bi_agent.generate_insights(cleaned_summary, charts_meta)
         except Exception as e:
             # If insights generation fails, continue with empty insights
+            print(f"Warning: Insights generation failed: {str(e)}")
             insights = [f"Note: Could not generate insights: {str(e)}"]
         
         # Store dashboard with table identifier
         dashboard_id = f"{cleaned_key}_dashboard"
         dashboards[dashboard_id] = {
-            "dashboard": dashboard,
+            "dashboard": dashboard_data,
             "insights": insights,
-            "code": dashboard.get("code", "")
+            "code": dashboard_data.get("code", "")
         }
-        
-        # Ensure all data is JSON serializable
-        charts = dashboard.get("charts", [])
-        # Clean charts to ensure serialization
-        cleaned_charts = []
-        for chart in charts:
-            cleaned_chart = {
-                "title": chart.get("title", "Untitled Chart"),
-                "type": chart.get("type", "bar"),
-                "figure": chart.get("figure"),  # Already cleaned in dashboard_generator
-                "html": chart.get("html")
-            }
-            cleaned_charts.append(cleaned_chart)
         
         return {
             "dashboard_id": dashboard_id,
             "session_id": session_id,
             "table_name": table_name if is_multi_table else None,
-            "charts": cleaned_charts,
+            "charts": charts,
             "insights": insights if isinstance(insights, list) else [str(insights)],
-            "code": str(dashboard.get("code", ""))
+            "code": str(dashboard_data.get("code", ""))
         }
     
     except HTTPException:
@@ -581,23 +570,26 @@ async def add_dashboard_charts(request: Dict[str, Any]):
         sample_data = df.head(5).to_string()
         columns = list(df.columns)
 
-        agent_code_result = bi_agent.generate_more_dashboard_code(
+        agent_config = bi_agent.generate_more_dashboard_code(
             cleaned_summary, sample_data, columns, existing_chart_titles
         )
-        result = dashboard_generator.execute_dashboard_code(df, agent_code_result["code"])
+        result = dashboard_generator.process_dashboard_config(df, agent_config)
 
         new_charts = result.get("charts", [])
         if not new_charts:
             error_msg = result.get("error", "No additional charts were generated.")
             raise HTTPException(status_code=500, detail=error_msg)
 
+        # Ensure consistent format for frontend
         cleaned_new_charts = []
         for chart in new_charts:
             cleaned_new_charts.append({
+                "id": chart.get("id"),
                 "title": chart.get("title", "Untitled Chart"),
                 "type": chart.get("type", "bar"),
-                "figure": chart.get("figure"),
-                "html": chart.get("html"),
+                "description": chart.get("description", ""),
+                "config": chart.get("config", {}),
+                "data": chart.get("data", [])
             })
 
         return {"charts": cleaned_new_charts}
@@ -664,12 +656,20 @@ async def chart_action(request: Dict[str, Any]):
                 chart_title = charts[chart_index].get("title", "Chart")
                 chart_type = charts[chart_index].get("type", "bar")
 
-        code = bi_agent.generate_single_chart_code(
+        chart_config = bi_agent.generate_single_chart_code(
             cleaned_summary, sample_data, columns,
             chart_title, chart_type, action, user_request
         )
-        chart = dashboard_generator.execute_single_chart_code(df, code)
-        return {"chart": chart}
+        
+        # Execute data_code to get actual data
+        wrapped_config = {"charts": [chart_config]}
+        result = dashboard_generator.process_dashboard_config(df, wrapped_config)
+        processed_charts = result.get("charts", [])
+        
+        if not processed_charts:
+            raise HTTPException(status_code=500, detail="Failed to process updated chart")
+            
+        return {"chart": processed_charts[0]}
     except HTTPException:
         raise
     except Exception as e:
@@ -700,7 +700,7 @@ async def generate_report(request: Dict[str, Any]):
             if not charts_metadata:
                 raise HTTPException(status_code=400, detail="No charts provided and no dashboard found.")
         sections = bi_agent.generate_report_sections(charts_metadata)
-        return {"sections": sections}
+        return sections
     except HTTPException:
         raise
     except Exception as e:

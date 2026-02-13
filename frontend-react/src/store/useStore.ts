@@ -22,14 +22,14 @@ export interface AppState {
   tablesData: Record<string, any> | null; // Tables data with summaries + sample_data (multi-table)
   cleanedDataSummary: any | null;
   cleanedTablesData: Record<string, any> | null;
-  reportSections: any[] | null; // Cached report sections
+  reportSections: any | null; // Cached report (full object)
   reportDashboardKey: string | null; // Key of dashboard this report was generated for
   errorPopupMessage: string | null; // Message for center-screen error popup
 
   modelingNodes: any[]; // Persist nodes
   modelingEdges: any[]; // Persist edges
   dashboards: Record<string, any>; // Persist dashboards per table
-  reports: Record<string, any[]>; // Persist reports per table
+  reports: Record<string, any>; // Persist reports per table
   dataQualityResults: Record<string, any>; // Persist data quality per table
 
   setSessionId: (id: string) => void;
@@ -47,7 +47,7 @@ export interface AppState {
   setCleanedDataSummary: (summary: any) => void;
   setTablesData: (tables: Record<string, any> | null) => void;
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
-  setReportCache: (sections: any[], dashboardKey: string, tableName?: string) => void;
+  setReportCache: (report: any, dashboardKey: string, tableName?: string) => void;
   setDataQualityResult: (data: any, tableName?: string) => void;
   clearReportCache: () => void;
   setModelingNodes: (nodes: any[]) => void;
@@ -138,13 +138,16 @@ export const useStore = create<AppState>((set) => ({
 
   setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
 
-  setReportCache: (sections, dashboardKey, tableName) =>
+  setReportCache: (report, dashboardKey, tableName) =>
     set((state) => ({
-      reportSections: sections,
+      reportSections: report, // Reusing this field name or update types elsewhere? Better to keep 'reportSections' as 'any' for now or rename.
+      // Actually 'reportSections' in AppState interface (line 25) is `any[] | null`. Let's assume we can cast or change it.
+      // Wait, the interface AppState has `reportSections: any[] | null`.
+      // I should update line 25 too.
       reportDashboardKey: dashboardKey,
       reports: {
         ...state.reports,
-        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: sections
+        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: report
       }
     })),
 

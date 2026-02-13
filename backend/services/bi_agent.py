@@ -121,139 +121,47 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             raise Exception(f"Error in BI Agent analysis: {str(e)}")
     
     def generate_dashboard_code(self, cleaned_data_summary: Dict[str, Any], sample_data: str, columns: List[str]) -> Dict[str, Any]:
-        """Generate Python code for dashboard creation based on cleaned data"""
+        """Generate JSON dashboard configuration based on data"""
         
-        system_instruction = "You are an expert Business Intelligence Dashboard Developer and Python visualization specialist. You create professional, executive-ready dashboards with Plotly that are visually stunning, comprehensive, and insightful. You generate clean, executable Python code that produces 15-20+ diverse, high-quality charts with professional styling."
+        system_instruction = "You are an expert Data Visualization Engineer and UI/UX Designer. You design modern, clean, and insightful dashboards. You output strictly valid JSON data that defines the charts, their configuration, and the aggregated data points needed to render them in a React application using Recharts."
         
         prompt = (
-            "Based on the cleaned data, write Python code to create a COMPREHENSIVE, PROFESSIONAL dashboard with "
-            "MULTIPLE diverse visualizations.\n\n"
-            "Cleaned Data Summary:\n"
+            "Analyze the following data and generate a comprehensive dashboard configuration in JSON format.\n"
+            "The dashboard should contain 12-15 diverse, meaningful charts that tell a story about the data.\n\n"
+            "Data Summary:\n"
             f"{json.dumps(cleaned_data_summary, indent=2)}\n\n"
             "Available Columns:\n"
             f"{columns}\n\n"
-            "Sample Data (first 5 rows):\n"
+            "Sample Data:\n"
             f"{sample_data}\n\n"
-            "YOUR MISSION:\n"
-            "- Create a PROFESSIONAL, EXECUTIVE-READY dashboard with 12-20+ diverse, high-quality visualizations\n"
-            "- Analyze the data structure deeply to identify ALL key metrics, dimensions, relationships, and insights\n"
-            "- Use VARIETY: Include different chart types (bar, line, scatter, pie, heatmap, box, violin, treemap, sunburst, etc.)\n"
-            "- Each chart must be MEANINGFUL, INSIGHTFUL, and tell a story\n"
-            "- Apply PROFESSIONAL styling to all charts (colors, fonts, layouts, annotations)\n\n"
-            "PROFESSIONAL STYLING REQUIREMENTS:\n"
-            "- Use professional color palettes: Use px.colors.qualitative.Set3, px.colors.sequential.Viridis, or custom professional palettes\n"
-            "- Apply consistent color schemes across related charts\n"
-            "- Add professional titles with clear, descriptive names\n"
-            "- Include axis labels, legends, and annotations where helpful\n"
-            "- Use appropriate chart sizes and aspect ratios\n"
-            "- Apply template='plotly_white' or 'plotly_dark' for clean backgrounds\n"
-            "- Add hover templates with detailed information: hovertemplate='<b>%{x}</b><br>Value: %{y}<extra></extra>'\n"
-            "- Use professional fonts and formatting\n"
-            "- Add grid lines where appropriate for readability\n"
-            "- Include data labels on key points when beneficial\n\n"
-            "CHART TYPE DIVERSITY (use as many as applicable):\n"
-            "- Bar charts (horizontal and vertical) for comparisons\n"
-            "- Line charts for trends over time\n"
-            "- Scatter plots for correlations and relationships\n"
-            "- Pie/Donut charts for proportions\n"
-            "- Heatmaps for correlation matrix or 2D aggregations\n"
-            "- Box plots and Violin plots for distributions\n"
-            "- Histograms for frequency distributions\n"
-            "- Treemaps and Sunburst charts for hierarchical data\n"
-            "- Funnel charts for process flows\n"
-            "- Waterfall charts for cumulative effects\n"
-            "- Gauge/Indicator charts for KPIs\n"
-            "- Multi-trace charts combining different visualizations\n"
-            "- Subplot layouts for related charts\n\n"
-            "CRITICAL TECHNICAL RULES:\n"
-            "- Use only these column names shown above.\n"
-            "- Never use 'index' as a column; if needed, call df.reset_index().\n"
-            "- After any groupby, always call .reset_index() before plotting.\n"
-            "- reset_index() has no 'name' parameter for DataFrames; if you need names, rename columns after reset_index().\n"
-            "- Verify column existence: if 'col' in df.columns.\n"
-            "- Libraries are already imported: pandas as pd, plotly.express as px, plotly.graph_objects as go, numpy as np.\n\n"
-            "DERIVED METRICS & ANALYSIS:\n"
-            "- Compute comprehensive metrics: counts, percentages, rates, averages, medians, totals, growth rates, ratios\n"
-            "- Calculate year-over-year, month-over-month, or period-over-period changes\n"
-            "- Create segmentations and breakdowns by multiple dimensions\n"
-            "- Identify top performers, outliers, and key insights\n"
-            "- Calculate percentiles, quartiles, and statistical measures\n"
-            "- Name metric columns clearly: count, rate, avg_value, total_amount, pct_change, etc.\n"
-            "- Create time-based aggregations (daily, weekly, monthly, quarterly, yearly)\n"
-            "- Build cohort analyses, retention metrics, and conversion funnels when applicable\n\n"
-            "REQUIRED OUTPUT:\n"
-            "- Define a function generate_charts(df) that returns a list of dicts\n"
-            "- Each dict must have: title (descriptive and professional), figure (Plotly figure object), type (chart type name)\n"
-            "- Generate 12-20+ meaningful, diverse charts covering different aspects of the data\n"
-            "- Aim for comprehensive coverage: overview metrics, trends, distributions, correlations, segmentations, comparisons\n\n"
-            "CHART QUALITY STANDARDS:\n"
-            "- Each chart should answer a specific business question\n"
-            "- Charts should be visually appealing and easy to interpret\n"
-            "- Use appropriate chart types for the data and question\n"
-            "- Include context and annotations where helpful\n"
-            "- Ensure charts are interactive and informative\n"
-            "- Group related charts logically (e.g., all time-series together, all categorical together)\n\n"
-            "CRITICAL - AFTER GROUPBY:\n"
-            "- After groupby().size().reset_index(name='count'), the result has ONLY the groupby column + 'count'.\n"
-            "- For pie chart: use names=<groupby_column>, values='count'.\n"
-            "- WRONG: px.pie(data, names='originalCol', values='count') if originalCol is not in data.\n"
-            "- RIGHT: data = df.groupby('Contract').size().reset_index(name='count'); px.pie(data, names='Contract', values='count').\n\n"
-            "EXAMPLE PROFESSIONAL CHART:\n"
-            "  fig = px.bar(data, x='category', y='value', color='segment',\n"
-            "               title='Professional Chart Title',\n"
-            "               labels={'value': 'Value Label', 'category': 'Category Label'},\n"
-            "               color_discrete_sequence=px.colors.qualitative.Set3,\n"
-            "               template='plotly_white')\n"
-            "  fig.update_layout(\n"
-            "      font=dict(family='Arial', size=12),\n"
-            "      xaxis_title='X Axis Title',\n"
-            "      yaxis_title='Y Axis Title',\n"
-            "      hovermode='x unified',\n"
-            "      showlegend=True,\n"
-            "      legend=dict(orientation='h', yanchor='bottom', y=1.02, xanchor='right', x=1)\n"
-            "  )\n\n"
-            "WRAP EACH CHART in try/except like this:\n"
-            "  try:\n"
-            "      # Your chart code here\n"
-            "      fig = px.bar(...)\n"
-            "      # Apply professional styling\n"
-            "      fig.update_layout(...)\n"
-            "      charts.append({'title': 'Professional Chart Title', 'figure': fig, 'type': 'bar'})\n"
-            "  except Exception as e:\n"
-            "      print(f'Chart failed: {e}')\n\n"
-            "RESPOND WITH VALID PYTHON CODE ONLY (no markdown, no explanations, just code).\n"
-            "Generate as many diverse, professional charts as possible (aim for 15-20+ charts).\n"
-            "CRITICAL: For single-number metrics, KPIs, or gauges, MUST use type='indicator'.\n"
-            "CRITICAL: Do NOT combine multiple KPIs into one figure. Create a SEPARATE chart dictionary for EACH distinct KPI or metric. One indicator per chart only.\n"
-        )
-        
-        system_instruction = (
-            "You are an expert Business Intelligence Dashboard Developer and Python visualization specialist. "
-            "You create professional, executive-ready dashboards with Plotly that are visually stunning, comprehensive, "
-            "and insightful. You generate clean, executable Python code that produces 15-20+ diverse, high-quality charts "
-            "with professional styling. You respond with raw Python code only, no markdown."
+            "REQUIREMENTS:\n"
+            "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
+            "2. Each chart object must have:\n"
+            "   - 'id': unique string id\n"
+            "   - 'title': professional title\n"
+            "   - 'type': one of 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'funnel', 'treemap' (for single metrics)\n"
+            "   - 'description': short explanation of what the chart shows\n"
+            "   - 'config': object with 'xAxisKey' (column name), 'yAxisKeys' (list of column names or 'count'), 'colors' (list of hex codes)\n"
+            "   - 'data_code': Python code snippet that transforms the input dataframe `df` into a list of dictionaries `chart_data`. \n"
+            "     The code must assign the result to a variable named `chart_data`.\n"
+            "     Example data_code: \"chart_data = df.groupby('Category')['Sales'].sum().reset_index().to_dict('records')\"\n\n"
+            "CHART TYPES GUIDANCE:\n"
+            "- 'kpi': Use for single important numbers (Total Sales, Average Score, etc.). `data_code` should result in [{'label': 'Label', 'value': 123}]\n"
+            "- 'bar', 'line', 'area': Good for trends and comparisons. data_code should produce list of dicts with x and y values.\n"
+            "- 'pie': GOOD for proportions. data_code should produce list of dicts with name and value keys. Use for Categorical < 8 items.\n"
+            "- 'radar': Great for comparing multiple variables (3+) across categories or for scoring/performance profiles. data_code: list of dicts with 'subject' (axis) and 'A', 'B' (values).\n"
+            "- 'funnel': Use for stages in a process (e.g. Sales Pipeline, User Journey). data_code: list of dicts with 'stage' and 'value', sorted descending.\n"
+            "- 'treemap': Use for hierarchical data or showing part-to-whole relationships with nested categories. data_code: list of dicts with 'name', 'size', 'parent' (optional).\n"
+            "\n"
+            "Provide ONLY the JSON output. No markdown, no explanations."
         )
 
         try:
-            code = self._generate_content(system_instruction, prompt)
-            
-            # Remove markdown code blocks if present
-            if code.startswith("```python"):
-                code = code[9:]
-            elif code.startswith("```"):
-                code = code[3:]
-            if code.endswith("```"):
-                code = code[:-3]
-            code = code.strip()
-            
-            return {
-                "code": code,
-                "columns": columns,
-                "summary": cleaned_data_summary
-            }
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
         
         except Exception as e:
-            raise Exception(f"Error in dashboard code generation: {str(e)}")
+            raise Exception(f"Error in dashboard generation: {str(e)}")
 
     def generate_data_quality_code(
         self,
@@ -337,49 +245,37 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         columns: List[str],
         existing_chart_titles: List[str],
     ) -> Dict[str, Any]:
-        """Generate Python code for ADDITIONAL dashboard charts."""
+        """Generate ADDITIONAL dashboard charts in Recharts JSON format."""
         existing_titles_str = ", ".join(f'"{t}"' for t in existing_chart_titles) if existing_chart_titles else "(none yet)"
         
-        system_instruction = "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. You create only additional, non-duplicate visualizations."
+        system_instruction = "You are an expert Data Visualization Engineer. You design modern Recharts-compatible JSON configurations for dashboards. You create only additional, non-duplicate visualizations."
         
         prompt = (
             "The user already has a dashboard with these chart titles:\n"
             f"[{existing_titles_str}]\n\n"
-            "Based on the same cleaned data, write Python code to create 3-6 ADDITIONAL charts that are DIFFERENT from the above.\n"
-            "Do NOT duplicate or closely repeat the same visualizations or metrics. Choose new angles, different dimensions, and new chart types.\n\n"
-            "Cleaned Data Summary:\n"
+            "Based on the same cleaned data, generate a JSON configuration for 3-5 ADDITIONAL charts that are DIFFERENT from the above.\n"
+            "Do NOT duplicate existing visualizations. Choose new angles, different dimensions, and new chart types.\n\n"
+            "Data Summary:\n"
             f"{json.dumps(cleaned_data_summary, indent=2)}\n\n"
             "Available Columns:\n"
             f"{columns}\n\n"
-            "Sample Data (first 5 rows):\n"
+            "Sample Data:\n"
             f"{sample_data}\n\n"
             "REQUIREMENTS:\n"
-            "- Define a function generate_charts(df) that returns a list of dicts (same format as before).\n"
-            "- Each dict: title (string), figure (Plotly figure), type (string).\n"
-            "- Generate 3-6 new, diverse charts that complement the existing dashboard.\n"
-            "- Use only the columns listed. After groupby().size() use .reset_index(name='count'); for other aggregations use .reset_index().\n"
-            "- Libraries in scope: pandas as pd, plotly.express as px, plotly.graph_objects as go, numpy as np.\n"
-            "- Wrap each chart in try/except and append to list; skip on failure.\n"
-            "Respond with VALID PYTHON CODE ONLY (no markdown).\n"
-        )
-        
-        system_instruction = (
-            "You generate Python code that defines generate_charts(df) and returns a list of chart dicts. "
-            "You create only additional, non-duplicate visualizations."
+            "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
+            "2. Each chart object must have:\n"
+            "   - 'id': unique string id\n"
+            "   - 'title': professional title\n"
+            "   - 'type': one of 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'funnel', 'treemap'\n"
+            "   - 'description': short explanation\n"
+            "   - 'config': object with 'xAxisKey' (column name), 'yAxisKeys' (list of column names or 'count'), 'colors' (list of hex codes)\n"
+            "   - 'data_code': Python code snippet that transforms the input dataframe `df` into `chart_data` list of dicts.\n\n"
+            "Provide ONLY the JSON output."
         )
         
         try:
-            code = self._generate_content(system_instruction, prompt)
-            
-            if code.startswith("```python"):
-                code = code[9:]
-            elif code.startswith("```"):
-                code = code[3:]
-            if code.endswith("```"):
-                code = code[:-3]
-            code = code.strip()
-            
-            return {"code": code, "columns": columns, "summary": cleaned_data_summary}
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
         except Exception as e:
             raise Exception(f"Error generating more dashboard code: {str(e)}")
     
@@ -392,8 +288,34 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         chart_type: str,
         action: str,
         user_request: str = "",
-    ) -> str:
-        """Generate Python code that creates a single chart based on user action."""
+    ) -> Dict[str, Any]:
+        """Generate a single chart configuration in Recharts JSON format."""
+        action_instructions = {
+            "regenerate": "Create a NEW chart configuration that shows similar or related insights.",
+            "fix": "FIX the chart configuration: identify and correct any errors in types, keys, or data_code.",
+            "verify": "VERIFY the chart configuration: ensure it correctly represents the data.",
+            "custom": f"Follow the user's specific request: {user_request or 'Create an improved chart.'}",
+        }
+        instruction = action_instructions.get(action, action_instructions["custom"])
+        
+        system_instruction = "You are an expert Data Visualization Engineer. You design single Recharts-compatible JSON configurations. Return only JSON."
+        
+        prompt = f"""Generate a single Recharts chart configuration JSON object.
+                    
+        Data Summary: {json.dumps(cleaned_data_summary)}
+        Columns: {columns}
+        Action: {action}
+        Instruction: {instruction}
+        Current Chart: {chart_title} ({chart_type})
+        
+        The JSON must have: 'title', 'type', 'description', 'config' (xAxisKey, yAxisKeys, colors), and 'data_code' (Python code string that creates `chart_data`).
+        """
+        
+        try:
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
+        except Exception as e:
+            raise Exception(f"Error generating single chart: {str(e)}")
         action_instructions = {
             "regenerate": "Create a NEW chart that shows similar or related insights but with a different visualization (e.g. different chart type or different breakdown). Keep it professional and meaningful.",
             "fix": "FIX the chart: identify and correct any errors (wrong columns, wrong aggregation, styling issues). Return a single corrected chart that works with the data.",
@@ -478,42 +400,52 @@ Respond in JSON format:
         except Exception as e:
             raise Exception(f"Error in insights generation: {str(e)}")
 
-    def generate_report_sections(self, charts_metadata: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def generate_report_sections(self, charts_metadata: List[Dict[str, Any]]) -> Dict[str, Any]:
         """Generate analysis, insights, and explanations for each chart for the report view."""
         if not charts_metadata:
-            return []
+            return {}
         charts_list = [
             {"chart_index": i, "title": c.get("title", "Chart"), "type": c.get("type", "chart")}
             for i, c in enumerate(charts_metadata)
         ]
-        prompt = f"""For each of the following dashboard charts, provide a short analysis, key insights, and a clear explanation that would help a reader understand what the chart shows and why it matters.
-
-Charts (title and type):
+        prompt = f"""Generate a comprehensive, professional BI report based on the following dashboard charts and data.
+        
+Charts Analysis:
 {json.dumps(charts_list, indent=2)}
 
-For EACH chart, provide:
-1. analysis: 2-4 sentences describing what the chart shows and what it reveals about the data.
-2. key_insights: a list of 2-4 bullet-point insights (short phrases or one sentence each).
-3. explanation: 1-2 sentences in plain language for non-experts.
+Charts Metadata (from dashboard):
+{json.dumps(charts_metadata, indent=2)}
 
-Respond in JSON format only:
+REQUIREMENTS:
+1.  **Executive Summary**: High-level overview of the most critical findings (3-5 sentences).
+2.  **Key Findings**: A list of 4-6 bullet points summarizing the major trends, outliers, or patterns across the entire dataset.
+3.  **Detailed Analysis**:
+    - For EACH chart, provide:
+        - `chart_index`: The index of the chart.
+        - `analysis`: 2-3 sentences describing what the chart shows.
+        - `insight`: 1-2 sentences on the business implication or "so what?".
+4.  **Recommendations**: 3 actionable steps based on the data.
+
+Respond in JSON format ONLY:
 {{
+    "executive_summary": "...",
+    "key_findings": ["Finding 1", "Finding 2", ...],
+    "recommendations": ["Rec 1", "Rec 2", ...],
     "sections": [
         {{
             "chart_index": 0,
-            "analysis": "This chart shows...",
-            "key_insights": ["Insight 1", "Insight 2", ...],
-            "explanation": "In simple terms, ..."
+            "analysis": "...",
+            "insight": "..."
         }},
         ...
     ]
 }}
-Ensure you have exactly one section per chart, in order (chart_index 0, 1, 2, ...)."""
+"""
 
         system_instruction = "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."
 
         try:
             result = self._generate_content(system_instruction, prompt, json_mode=True)
-            return json.loads(result).get("sections", [])
+            return json.loads(result)
         except Exception as e:
             raise Exception(f"Error generating report sections: {str(e)}")
