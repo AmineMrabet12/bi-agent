@@ -118,6 +118,10 @@ export const CleaningModal: React.FC = () => {
 
       updateStepStatus('cleaning', 'completed', result);
       toast.success('Data cleaning applied successfully!');
+
+      // Clear existing dashboard to force regeneration with cleaned data
+      useStore.getState().setDashboard(null, tableName);
+
       // Reset analysis to allow re-analysis of cleaned data
       setAnalysis(null);
       setSelectedOperations([]);

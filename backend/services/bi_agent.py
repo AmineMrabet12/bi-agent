@@ -123,7 +123,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
     def generate_dashboard_code(self, cleaned_data_summary: Dict[str, Any], sample_data: str, columns: List[str]) -> Dict[str, Any]:
         """Generate JSON dashboard configuration based on data"""
         
-        system_instruction = "You are an expert Data Visualization Engineer and UI/UX Designer. You design modern, clean, and insightful dashboards. You output strictly valid JSON data that defines the charts, their configuration, and the aggregated data points needed to render them in a React application using Recharts."
+        system_instruction = "You are a World-Class Data Visualization Expert and UI/UX Designer. You design exclusively modern, clean, and professional dashboards. Your charts tell a clear business story. You output strictly valid JSON."
         
         prompt = (
             "Analyze the following data and generate a comprehensive dashboard configuration in JSON format.\n"
@@ -138,22 +138,26 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
             "2. Each chart object must have:\n"
             "   - 'id': unique string id\n"
-            "   - 'title': professional title\n"
-            "   - 'type': one of 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'funnel', 'treemap' (for single metrics)\n"
-            "   - 'description': short explanation of what the chart shows\n"
-            "   - 'config': object with 'xAxisKey' (column name), 'yAxisKeys' (list of column names or 'count'), 'colors' (list of hex codes)\n"
-            "   - 'data_code': Python code snippet that transforms the input dataframe `df` into a list of dictionaries `chart_data`. \n"
-            "     The code must assign the result to a variable named `chart_data`.\n"
-            "     Example data_code: \"chart_data = df.groupby('Category')['Sales'].sum().reset_index().to_dict('records')\"\n\n"
-            "CHART TYPES GUIDANCE:\n"
-            "- 'kpi': Use for single important numbers (Total Sales, Average Score, etc.). `data_code` should result in [{'label': 'Label', 'value': 123}]\n"
-            "- 'bar', 'line', 'area': Good for trends and comparisons. data_code should produce list of dicts with x and y values.\n"
-            "- 'pie': GOOD for proportions. data_code should produce list of dicts with name and value keys. Use for Categorical < 8 items.\n"
-            "- 'radar': Great for comparing multiple variables (3+) across categories or for scoring/performance profiles. data_code: list of dicts with 'subject' (axis) and 'A', 'B' (values).\n"
-            "- 'funnel': Use for stages in a process (e.g. Sales Pipeline, User Journey). data_code: list of dicts with 'stage' and 'value', sorted descending.\n"
-            "- 'treemap': Use for hierarchical data or showing part-to-whole relationships with nested categories. data_code: list of dicts with 'name', 'size', 'parent' (optional).\n"
-            "\n"
-            "Provide ONLY the JSON output. No markdown, no explanations."
+            "   - 'title': **Business-First Title** (e.g., 'Revenue Trend' NOT 'Date vs Revenue'). be concise.\n"
+            "   - 'type': one of 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'funnel', 'treemap'\n"
+            "   - 'description': short explanation of the business insight\n"
+            "   - 'config': object with 'xAxisKey', 'yAxisKeys', 'colors'\n"
+            "   - 'data_code': Python code snippet that transforms `df` into `chart_data` (list of dicts).\n\n"
+            "CRITICAL DESIGN RULES (Must Follow):\n"
+            "1. **Sorting**:\n"
+            "   - Time-Series (Line/Area): ALWAYS sort by Date ASCENDING.\n"
+            "   - Categorical (Bar/Pie): ALWAYS sort by Value DESCENDING (High to Low).\n"
+            "2. **Cardinality & Grouping**:\n"
+            "   - **Pie/Donut**: Use ONLY for < 7 categories. If > 7, use Bar chart OR group rest as 'Others'.\n"
+            "   - **Bar Charts**: For high cardinality (e.g., 'Product Name'), show ONLY Top 10-15. Code: `.nlargest(10, 'Value')`.\n"
+            "3. **Chart Selection**:\n"
+            "   - **Area Charts**: PREFER over Line charts for volume/growth metrics.\n"
+            "   - **Donut**: Use 'pie' type (rendering handles donut style). strictly limit slices.\n"
+            "   - **KPIs**: Include 3-4 key headers (Total Revenue, Avg Order, etc.).\n"
+            "4. **Data Code**:\n"
+            "   - Use pandas. Ensure result is a list of dicts: `chart_data = df...to_dict('records')`.\n"
+            "   - Handle NaNs/Inf before returning.\n\n"
+            "Provide ONLY the JSON output. No markdown."
         )
 
         try:
@@ -169,74 +173,77 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         sample_data: str,
         columns: List[str],
     ) -> Dict[str, Any]:
-        """Generate Python code for data quality visualizations."""
+        """Generate JSON configuration for data quality visualizations (Recharts format)."""
+        # Analyze data summary to determine which charts are relevant
+        has_missing = False
+        try:
+            missing_vals = data_summary.get("missing_values", {})
+            total_missing = sum(missing_vals.values()) if isinstance(missing_vals, dict) else 0
+            has_missing = total_missing > 0
+        except:
+            pass
+
+        has_duplicates = False
+        try:
+            has_duplicates = int(data_summary.get("duplicates", 0)) > 0
+        except:
+            pass
+
+        # Build dynamic requirements
+        required_charts = []
+        
+        # 1. Missing Values (Only if issues exist)
+        if has_missing:
+            required_charts.append("1. Missing Values by Column: Bar chart showing % missing per column (Professional & Clean).")
+        
+        # 2. Duplicates (Only if issues exist)
+        if has_duplicates:
+            required_charts.append("2. Duplicate Records: Pie chart or Bar chart showing Duplicate vs Unique rows.")
+
+        # 3. Completeness/Quality Score (Always good for summary)
+        required_charts.append("3. Data Quality Radar Score: A professional radar chart combining Completeness, Uniqueness, Consistency, and Validity.")
+
+        # 4. Distributions (Always useful for understanding data shape)
+        required_charts.append("4. Key Metric Distributions: Histograms (as Bar charts) for top 1-2 key numeric columns to show data spread.")
+
+        # 5. Time Series (If applicable)
+        required_charts.append("5. Volume over Time: Line chart showing row counts over time (ONLY if a datetime column exists).")
+
+        required_charts_str = "\n".join(required_charts)
+
+        system_instruction = (
+            "You are a Senior Data Visualization Expert. "
+            "You design clean, professional, and minimalist Recharts-compatible JSON configurations. "
+            "Focus on 'exec-ready' visuals: simple colors, clear titles, and no clutter. "
+            "If the data is perfect (no missing, no duplicates), focus on showing the Data Distribution and Quality Score."
+        )
+
         prompt = (
-            "Write Python code that defines generate_charts(df) and returns a list of dicts. "
-            "Each dict MUST have: 'title' (string), 'figure' (Plotly figure), 'type' (string e.g. 'bar','box','indicator').\n\n"
+            "Generate a JSON configuration for a set of Data Quality charts.\n\n"
             "Data Summary:\n"
             f"{json.dumps(data_summary, indent=2)}\n\n"
-            "Available Columns (use ONLY these names):\n"
+            "Available Columns:\n"
             f"{columns}\n\n"
-            "Sample (first 5 rows):\n"
+            "Sample Data:\n"
             f"{sample_data}\n\n"
-            "--- CHECKLIST: YOU MUST INCLUDE THESE CHARTS (one by one, in code) ---\n\n"
-            "CHART 1 - Missing % per column (REQUIRED only if there are missing values)\n"
-            "  SKIP this chart entirely if df.isnull().sum().sum() == 0 (no missing values). Otherwise: missing_pct = (df.isnull().sum() / len(df) * 100); x=column names, y=missing_pct. Bar chart with go.Bar or px.bar. "
-            "Title: 'Missing values by column (%)'. Rotate x labels -45. Add text on bars showing the percentage.\n\n"
-            "CHART 2 - Overall completeness KPI (REQUIRED)\n"
-            "  completeness_pct = (1 - df.isnull().sum().sum() / (df.size)) * 100. Use go.Indicator(mode='gauge+number', value=completeness_pct, number={'suffix': '%'}, title={'text': 'Dataset completeness %'}, gauge={'axis': {'range': [0, 100]}, 'bar': {'color': 'green'}}). "
-            "Title: 'Overall completeness'. TYPE: 'indicator'.\n\n"
-            "CHART 3 - Duplicates (REQUIRED)\n"
-            "  n_dup = df.duplicated().sum(); n_uniq = len(df) - n_dup. Bar chart with two bars: 'Duplicates' and 'Unique rows', heights [n_dup, n_uniq]. "
-            "Title: 'Duplicate vs unique rows'. Use colors: coral for Duplicates, steelblue for Unique.\n\n"
-            "CHART 4 - Duplicate % KPI (REQUIRED)\n"
-            "  dup_pct = (df.duplicated().sum() / len(df)) * 100. Use go.Indicator(mode='gauge+number', value=dup_pct, number={'suffix': '%'}, title={'text': 'Duplicate records %'}, gauge={'axis': {'range': [0, 100]}}). "
-            "Title: 'Duplicate records %'. TYPE: 'indicator'.\n\n"
-            "CHART 5 - Boxplot for numeric columns (REQUIRED if df has numeric columns)\n"
-            "  For each numeric column (df.select_dtypes(include=[np.number]).columns), create ONE box plot: px.box(df, y=col_name) or go.Box(y=df[col_name]). "
-            "If multiple numeric columns, either one figure with multiple box traces (go.Figure add_trace for each) or one box per column in separate charts. Title: 'Outliers: <column name>' or 'Numeric ranges and outliers'.\n\n"
-            "CHART 6 - Data Quality Radar (REQUIRED)\n"
-            "  Compute: completeness = (1 - df.isnull().sum().sum()/df.size)*100; uniqueness = (1 - df.duplicated().sum()/len(df))*100; set validity and consistency to 100 or derive if possible. "
-            "Use go.Figure(data=go.Scatterpolar(r=[completeness, uniqueness, validity, consistency], theta=['Completeness','Uniqueness','Validity','Consistency'], fill='toself')). "
-            "Layout: polar=dict(radialaxis=dict(visible=True, range=[0, 100])). Title: 'Data quality score'.\n\n"
-            "CHART 7 - Null heatmap (REQUIRED only if df has fewer than 500 rows AND df.isnull().sum().sum() > 0)\n"
-            "  SKIP if no missing values. Otherwise: take first min(200, len(df)) rows. z = df.head(200).isnull().astype(int).T.values; x = list(range(z.shape[1])); y = list(df.columns). "
-            "go.Figure(data=go.Heatmap(z=z, x=x, y=y, colorscale=[[0,'white'],[1,'coral']])). Title: 'Where missing values occur (rows x columns)'.\n\n"
-            "CHART 8 - Histogram for first numeric column (REQUIRED if numeric columns exist)\n"
-            "  col = df.select_dtypes(include=[np.number]).columns[0]; px.histogram(df, x=col, nbins=30, title=f'Distribution of {{col}} (validity check)').\n\n"
-            "CHART 9 - Row count over time (REQUIRED only if df has at least one datetime column)\n"
-            "  Pick first datetime column; df[col] = pd.to_datetime(df[col], errors='coerce'); daily = df.groupby(df[col].dt.date).size().reset_index(name='count'); px.line(daily, x=col, y='count', title='Row count over time').\n\n"
-            "--- CODE STRUCTURE ---\n"
-            "def generate_charts(df):\n"
-            "  charts = []\n"
-            "  # For each chart above, use try/except and append: charts.append({'title': '...', 'figure': fig, 'type': 'bar'})\n"
-            "  return charts\n\n"
-            "RULES: Use only pandas, plotly.express as px, plotly.graph_objects as go, numpy as np. Use column names from the list only. "
-            "After groupby().size() use .reset_index(name='count'). Wrap each chart in try/except; on failure continue. "
-            "Every figure: fig.update_layout(template='plotly_white', height=350 or 400, margin=dict(b=80)). "
-            "Respond with VALID PYTHON CODE ONLY (no markdown start/end blocks, no explanation).\n"
-        )
-        
-        system_instruction = (
-            "You output only Python code. You define generate_charts(df) that returns a list of dicts with keys title, figure, type. "
-            "You MUST create specific data quality charts: missing values, completeness, duplicates, boxplots, radar score, etc. "
-            "No explanations, only code."
+            "--- REQUIRED CHARTS (Include ONLY if relevant based on data) ---\n"
+            f"{required_charts_str}\n\n"
+            "REQUIREMENTS:\n"
+            "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
+            "2. Each chart object must have: 'id', 'title', 'type', 'description', 'config', and 'data_code'.\n"
+            "3. 'type' can be 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'treemap'.\n"
+            "4. 'data_code' is Python code that transforms the input dataframe `df` into `chart_data` list of dicts.\n"
+            "5. Styling: Use professional titles (e.g., 'Completeness Analysis', 'Record Distribution').\n"
+            "6. If Missing/Duplicates are 0, DO NOT generate charts for them. The user already sees summary cards for 0 values.\n"
+            "7. For Radar, use 'radar' type with xAxisKey for the metric name and yAxisKeys for the value.\n"
+            "Provide ONLY the JSON output."
         )
 
         try:
-            code = self._generate_content(system_instruction, prompt)
-            
-            if code.startswith("```python"):
-                code = code[9:]
-            elif code.startswith("```"):
-                code = code[3:]
-            if code.endswith("```"):
-                code = code[:-3]
-            code = code.strip()
-            
-            return {"code": code, "columns": columns, "summary": data_summary}
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
         except Exception as e:
-            raise Exception(f"Error generating data quality code: {str(e)}")
+            raise Exception(f"Error generating data quality JSON: {str(e)}")
 
     def generate_more_dashboard_code(
         self,
@@ -248,7 +255,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         """Generate ADDITIONAL dashboard charts in Recharts JSON format."""
         existing_titles_str = ", ".join(f'"{t}"' for t in existing_chart_titles) if existing_chart_titles else "(none yet)"
         
-        system_instruction = "You are an expert Data Visualization Engineer. You design modern Recharts-compatible JSON configurations for dashboards. You create only additional, non-duplicate visualizations."
+        system_instruction = "You are a World-Class Data Visualization Expert. You design modern Recharts-compatible JSON configurations. You create only professional, filtered, and sorted visualizations."
         
         prompt = (
             "The user already has a dashboard with these chart titles:\n"
@@ -261,15 +268,13 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             f"{columns}\n\n"
             "Sample Data:\n"
             f"{sample_data}\n\n"
-            "REQUIREMENTS:\n"
-            "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
-            "2. Each chart object must have:\n"
-            "   - 'id': unique string id\n"
-            "   - 'title': professional title\n"
-            "   - 'type': one of 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'funnel', 'treemap'\n"
-            "   - 'description': short explanation\n"
-            "   - 'config': object with 'xAxisKey' (column name), 'yAxisKeys' (list of column names or 'count'), 'colors' (list of hex codes)\n"
-            "   - 'data_code': Python code snippet that transforms the input dataframe `df` into `chart_data` list of dicts.\n\n"
+            "REQUIREMENTS & RULES:\n"
+            "1. **Business-First Titles**: Concise, business-oriented titles (e.g., 'Revenue by Region').\n"
+            "2. **Strict Sorting**: Time=Asc, Value=Desc.\n"
+            "3. **Top N**: For Bar/Pie, always limit to Top 10 or Top 5. No cluttered charts.\n"
+            "4. **Variety**: Try to use Radar, Treemap, or Funnel if data supports it and logic allows.\n"
+            "5. Schema:\n"
+            "   - 'id', 'title', 'type', 'description', 'config', 'data_code'\n\n"
             "Provide ONLY the JSON output."
         )
         

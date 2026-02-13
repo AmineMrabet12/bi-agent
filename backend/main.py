@@ -341,24 +341,16 @@ async def get_data_quality(request: Dict[str, Any]):
         sample_data = df.head(5).to_string()
         columns = list(df.columns)
 
-        agent_code_result = bi_agent.generate_data_quality_code(summary, sample_data, columns)
-        result = dashboard_generator.execute_dashboard_code(df, agent_code_result["code"])
-        charts = result.get("charts", [])
-        if not charts and result.get("error"):
-            raise HTTPException(status_code=500, detail=result.get("error", "No data quality charts could be generated"))
-
-        cleaned_charts = []
-        for ch in charts:
-            cleaned_charts.append({
-                "title": ch.get("title", "Chart"),
-                "type": ch.get("type", "bar"),
-                "figure": ch.get("figure"),
-                "html": ch.get("html"),
-            })
+        agent_config_result = bi_agent.generate_data_quality_code(summary, sample_data, columns)
+        processed_result = dashboard_generator.process_dashboard_config(df, agent_config_result)
+        charts = processed_result.get("charts", [])
+        
+        if not charts and processed_result.get("error"):
+            raise HTTPException(status_code=500, detail=processed_result.get("error", "No data quality charts could be generated"))
 
         return {
             "summary": summary,
-            "charts": cleaned_charts,
+            "charts": charts,
         }
     except HTTPException:
         raise

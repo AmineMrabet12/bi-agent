@@ -1,10 +1,11 @@
 import React, { useEffect, useState, useMemo } from 'react';
 import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie, AreaChart, Area, ScatterChart, Scatter,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell,
+  BarChart, Bar, LineChart, Line, AreaChart, Area, ScatterChart, Scatter,
+  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
   FunnelChart, Funnel, LabelList, Treemap
 } from 'recharts';
+import { InteractivePieChart } from './InteractivePieChart';
 import {
   FileText, Loader2, ArrowLeft, Lightbulb, RefreshCw,
   Printer, TrendingUp, Target, CheckCircle
@@ -126,7 +127,7 @@ export const ReportView: React.FC = () => {
     if (!type && chart.figure) return null; // Skip old Plotly charts if any
 
     const ChartContainer = ({ children }: { children: React.ReactNode }) => (
-      <div className="h-[300px] w-full">
+      <div className="h-[400px] w-full">
         <ResponsiveContainer width="100%" height="100%">
           {children}
         </ResponsiveContainer>
@@ -144,14 +145,13 @@ export const ReportView: React.FC = () => {
     const xAxisKey = config?.xAxisKey || Object.keys(data?.[0] || {})[0];
     const yAxisKeys = config?.yAxisKeys || Object.keys(data?.[0] || {}).filter((k: string) => k !== xAxisKey);
 
-    const PieComponent = Pie as any;
     const TreemapComponent = Treemap as any;
 
     switch (type?.toLowerCase()) {
       case 'bar':
         return (
           <ChartContainer>
-            <BarChart data={data}>
+            <BarChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
               <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
               <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
@@ -166,7 +166,7 @@ export const ReportView: React.FC = () => {
       case 'line':
         return (
           <ChartContainer>
-            <LineChart data={data}>
+            <LineChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
               <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
               <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
@@ -181,7 +181,7 @@ export const ReportView: React.FC = () => {
       case 'area':
         return (
           <ChartContainer>
-            <AreaChart data={data}>
+            <AreaChart data={data} margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
               <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
               <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12 }} />
@@ -196,31 +196,13 @@ export const ReportView: React.FC = () => {
       case 'pie':
         return (
           <ChartContainer>
-            <PieChart>
-              <PieComponent
-                data={data}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={100}
-                paddingAngle={5}
-                dataKey={yAxisKeys[0] || 'value'}
-                nameKey={xAxisKey || 'name'}
-                label
-              >
-                {data.map((_entry: any, index: number) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </PieComponent>
-              <Tooltip content={<CustomTooltip />} />
-              <Legend iconType="circle" layout="vertical" align="right" verticalAlign="middle" />
-            </PieChart>
+            <InteractivePieChart data={data} xAxisKey={xAxisKey} yAxisKeys={yAxisKeys} />
           </ChartContainer>
         );
       case 'scatter':
         return (
           <ChartContainer>
-            <ScatterChart>
+            <ScatterChart margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
               <CartesianGrid strokeDasharray="3 3" />
               <XAxis type="number" dataKey={xAxisKey} name={xAxisKey} unit="" />
               <YAxis type="number" dataKey={yAxisKeys[0]} name={yAxisKeys[0]} unit="" />
@@ -248,7 +230,7 @@ export const ReportView: React.FC = () => {
       case 'funnel':
         return (
           <ChartContainer>
-            <FunnelChart>
+            <FunnelChart margin={{ top: 20, right: 30, left: 20, bottom: 5 }}>
               <Tooltip content={<CustomTooltip />} />
               <Funnel
                 dataKey={yAxisKeys[0] || 'value'}

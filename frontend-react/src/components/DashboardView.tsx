@@ -1,14 +1,16 @@
 import React, { useEffect, useState } from 'react';
 import {
-  BarChart, Bar, LineChart, Line, PieChart, Pie, AreaChart, Area, ScatterChart, Scatter,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, Cell,
+  BarChart, Bar, LineChart, Line, AreaChart, Area, ScatterChart, Scatter,
+  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
   RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
   FunnelChart, Funnel, LabelList, Treemap
 } from 'recharts';
 import {
   BarChart3, Loader2, ArrowLeft, RefreshCw, FileText, PlusCircle,
-  TrendingUp, Activity, PieChart as PieChartIcon
+  TrendingUp, Activity, PieChart as PieChartIcon, MoreVertical, Trash2, Edit
 } from 'lucide-react';
+import { InteractivePieChart } from './InteractivePieChart';
+import { ChartActionModal } from './ChartActionModal';
 import { generateDashboard, addDashboardCharts } from '../services/api';
 import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
@@ -47,12 +49,87 @@ const KPICard = ({ title, value, description }: { title: string, value: string |
   </div>
 );
 
+
+const CommonContainer = ({
+  children,
+  title,
+  description,
+  index,
+  openMenuIndex,
+  onToggleMenu,
+  onModify,
+  onDelete
+}: {
+  children: React.ReactNode;
+  title: string;
+  description?: string;
+  index: number;
+  openMenuIndex: number | null;
+  onToggleMenu: (index: number, e: React.MouseEvent) => void;
+  onModify: (index: number) => void;
+  onDelete: (index: number) => void;
+}) => (
+  <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-all h-[400px] flex flex-col relative group">
+    <div className="flex justify-between items-start mb-1">
+      <h3 className="text-lg font-semibold text-gray-800 pr-8">{title}</h3>
+      <div className="relative">
+        <button
+          onClick={(e) => onToggleMenu(index, e)}
+          className="p-1 rounded-full hover:bg-gray-100 text-gray-400 hover:text-gray-600 transition-colors"
+        >
+          <MoreVertical className="w-5 h-5" />
+        </button>
+
+        {openMenuIndex === index && (
+          <div className="absolute right-0 top-full mt-1 w-32 bg-white rounded-lg shadow-lg border border-gray-100 py-1 z-10 animate-in fade-in zoom-in-95 duration-100">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onModify(index);
+              }}
+              className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-blue-50 hover:text-blue-600 flex items-center gap-2"
+            >
+              <Edit className="w-4 h-4" />
+              Modify
+            </button>
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                onDelete(index);
+              }}
+              className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2"
+            >
+              <Trash2 className="w-4 h-4" />
+              Delete
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+    {description && <p className="text-sm text-gray-400 mb-4 truncate">{description}</p>}
+    {/* Invisible backdrop to close menu when clicking outside - simplified version using fixed overlay */}
+    {openMenuIndex === index && (
+      <div
+        className="fixed inset-0 z-0"
+        onClick={(e) => onToggleMenu(index, e)}
+      />
+    )}
+    <div className="flex-1 w-full min-h-0 relative z-0">
+      <ResponsiveContainer width="100%" height="100%">
+        {children}
+      </ResponsiveContainer>
+    </div>
+  </div>
+);
+
 export const DashboardView: React.FC = () => {
   const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
   const [selectedTableForDashboard, setSelectedTableForDashboard] = useState(selectedTable || tableNames[0] || '');
-  const [activeIndex, setActiveIndex] = useState(0); // For Pie chart interaction
+  const [activeChartIndex, setActiveChartIndex] = useState<number | null>(null);
+  const [showActionModal, setShowActionModal] = useState(false);
+  const [openMenuIndex, setOpenMenuIndex] = useState<number | null>(null);
 
   useEffect(() => {
     if (selectedTable) {
@@ -117,236 +194,207 @@ export const DashboardView: React.FC = () => {
     }
   };
 
-  // Pie Chart Interaction
-  const onPieEnter = (_: any, index: number) => {
-    setActiveIndex(index);
+  const handleDeleteChart = (index: number) => {
+    if (!currentDashboard) return;
+    const updatedCharts = [...currentDashboard.charts];
+    updatedCharts.splice(index, 1);
+
+    // Create updated dashboard object maintaining structure
+    const updatedDashboard = {
+      ...currentDashboard,
+      charts: updatedCharts
+    };
+
+    setDashboard(updatedDashboard, activeDashboardKey);
+    toast.success('Chart deleted successfully');
+    setOpenMenuIndex(null);
   };
 
-  const renderActiveShape = (props: any) => {
-    const RADIAN = Math.PI / 180;
-    const { cx, cy, midAngle, outerRadius, startAngle, endAngle, fill, payload, percent, value } = props;
-    const sin = Math.sin(-RADIAN * midAngle);
-    const cos = Math.cos(-RADIAN * midAngle);
-    const sx = cx + (outerRadius + 10) * cos;
-    const sy = cy + (outerRadius + 10) * sin;
-    const mx = cx + (outerRadius + 30) * cos;
-    const my = cy + (outerRadius + 30) * sin;
-    const ex = mx + (cos >= 0 ? 1 : -1) * 22;
-    const ey = my;
-    const textAnchor = cos >= 0 ? 'start' : 'end';
+  const handleChartUpdate = (newChart: any) => {
+    if (!currentDashboard || activeChartIndex === null) return;
+    const updatedCharts = [...currentDashboard.charts];
+    updatedCharts[activeChartIndex] = newChart;
 
-    return (
-      <g>
-        <text x={cx} y={cy} dy={8} textAnchor="middle" fill={fill} className="text-lg font-bold">
-          {payload.name}
-        </text>
-        <path d={`M${sx},${sy}L${mx},${my}L${ex},${ey}`} stroke={fill} fill="none" />
-        <circle cx={ex} cy={ey} r={2} fill={fill} stroke="none" />
-        <text x={ex + (cos >= 0 ? 1 : -1) * 12} y={ey} textAnchor={textAnchor} fill="#333">{`Value ${value}`}</text>
-        <text x={ex + (cos >= 0 ? 1 : -1) * 12} y={ey} dy={18} textAnchor={textAnchor} fill="#999">
-          {`(Rate ${(percent * 100).toFixed(2)}%)`}
-        </text>
-        <path d={`M${cx},${cy}L${cx + outerRadius * Math.cos(-Math.PI * startAngle / 180)},${cy + outerRadius * Math.sin(-Math.PI * startAngle / 180)}A${outerRadius},${outerRadius},0,0,1,${cx + outerRadius * Math.cos(-Math.PI * endAngle / 180)},${cy + outerRadius * Math.sin(-Math.PI * endAngle / 180)}Z`} fill={fill} />
-      </g>
-    );
+    const updatedDashboard = {
+      ...currentDashboard,
+      charts: updatedCharts
+    };
+
+    setDashboard(updatedDashboard, activeDashboardKey);
+    setShowActionModal(false);
   };
 
-  const renderChart = (chart: any, index: number) => {
+  const openModifyModal = (index: number) => {
+    setActiveChartIndex(index);
+    setShowActionModal(true);
+    setOpenMenuIndex(null);
+  };
+
+  const toggleMenu = (index: number, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setOpenMenuIndex(openMenuIndex === index ? null : index);
+  };
+
+  const renderChart = (chart: any, globalIndex: number) => {
     const { type, data, config, title, description } = chart;
-
-    const CommonContainer = ({ children }: { children: React.ReactNode }) => (
-      <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-all h-[400px] flex flex-col">
-        <h3 className="text-lg font-semibold text-gray-800 mb-1">{title}</h3>
-        {description && <p className="text-sm text-gray-400 mb-4 truncate">{description}</p>}
-        <div className="flex-1 w-full min-h-0">
-          <ResponsiveContainer width="100%" height="100%">
-            {children}
-          </ResponsiveContainer>
-        </div>
-      </div>
-    );
-
-    if (!data || data.length === 0) {
-      return (
-        <CommonContainer key={index}>
-          <div className="flex items-center justify-center h-full text-gray-400 text-sm">
-            No data available
-          </div>
-        </CommonContainer>
-      );
-    }
-
     const xAxisKey = config?.xAxisKey || Object.keys(data?.[0] || {})[0]; // Fallback to first key
     const yAxisKeys = config?.yAxisKeys || Object.keys(data?.[0] || {}).filter(k => k !== xAxisKey); // Fallback to other keys
 
-    const PieComponent = Pie as any;
     const TreemapComponent = Treemap as any;
+
+    // Helper to render CommonContainer with standard props
+    const renderContainer = (children: React.ReactNode) => (
+      <CommonContainer
+        key={`${title}-${globalIndex}`}
+        title={title}
+        description={description}
+        index={globalIndex}
+        openMenuIndex={openMenuIndex}
+        onToggleMenu={toggleMenu}
+        onModify={openModifyModal}
+        onDelete={handleDeleteChart}
+      >
+        {children}
+      </CommonContainer>
+    );
+
+    if (!data || data.length === 0) {
+      return renderContainer(
+        <div className="flex items-center justify-center h-full text-gray-400 text-sm">
+          No data available
+        </div>
+      );
+    }
 
     switch (type?.toLowerCase()) {
       case 'bar':
-        return (
-          <CommonContainer key={index}>
-            <BarChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-              <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f9fafb' }} />
-              <Legend iconType="circle" />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Bar key={key} dataKey={key} fill={COLORS[i % COLORS.length]} radius={[4, 4, 0, 0]} maxBarSize={60} />
-              ))}
-            </BarChart>
-          </CommonContainer>
+        return renderContainer(
+          <BarChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+            <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
+            <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f9fafb' }} />
+            <Legend iconType="circle" />
+            {yAxisKeys.map((key: string, i: number) => (
+              <Bar key={key} dataKey={key} fill={COLORS[i % COLORS.length]} radius={[4, 4, 0, 0]} maxBarSize={60} />
+            ))}
+          </BarChart>
         );
       case 'line':
-        return (
-          <CommonContainer key={index}>
-            <LineChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-              <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend iconType="circle" />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Line key={key} type="monotone" dataKey={key} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
-              ))}
-            </LineChart>
-          </CommonContainer>
+        return renderContainer(
+          <LineChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+            <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
+            <Tooltip content={<CustomTooltip />} />
+            <Legend iconType="circle" />
+            {yAxisKeys.map((key: string, i: number) => (
+              <Line key={key} type="monotone" dataKey={key} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
+            ))}
+          </LineChart>
         );
       case 'area':
-        return (
-          <CommonContainer key={index}>
-            <AreaChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-              <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend iconType="circle" />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Area key={key} type="monotone" dataKey={key} stackId="1" stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.2} />
-              ))}
-            </AreaChart>
-          </CommonContainer>
+        return renderContainer(
+          <AreaChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
+            <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
+            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
+            <Tooltip content={<CustomTooltip />} />
+            <Legend iconType="circle" />
+            {yAxisKeys.map((key: string, i: number) => (
+              <Area key={key} type="monotone" dataKey={key} stackId="1" stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.2} />
+            ))}
+          </AreaChart>
         );
       case 'pie':
-        return (
-          <CommonContainer key={index}>
-            <PieChart>
-              <PieComponent
-                data={data}
-                activeIndex={activeIndex}
-                activeShape={renderActiveShape}
-                onMouseEnter={onPieEnter}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={80}
-                paddingAngle={5}
-                dataKey={yAxisKeys[0] || 'value'}
-                nameKey={xAxisKey || 'name'} // Expect xAxisKey or 'name' from backend
-              >
-                {data.map((_entry: any, index: number) => (
-                  <Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />
-                ))}
-              </PieComponent>
-              <Tooltip />
-              <Legend iconType="circle" layout="vertical" align="right" verticalAlign="middle" />
-            </PieChart>
-          </CommonContainer>
+        return renderContainer(
+          <InteractivePieChart data={data} xAxisKey={xAxisKey} yAxisKeys={yAxisKeys} />
         );
       case 'scatter':
-        return (
-          <CommonContainer key={index}>
-            <ScatterChart margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis type="number" dataKey={xAxisKey} name={xAxisKey} unit="" />
-              <YAxis type="number" dataKey={yAxisKeys[0]} name={yAxisKeys[0]} unit="" />
-              <Tooltip content={<CustomTooltip />} cursor={{ strokeDasharray: '3 3' }} />
-              <Legend />
-              <Scatter name={title} data={data} fill={COLORS[index % COLORS.length]} />
-            </ScatterChart>
-          </CommonContainer>
+        return renderContainer(
+          <ScatterChart margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" />
+            <XAxis type="number" dataKey={xAxisKey} name={xAxisKey} unit="" />
+            <YAxis type="number" dataKey={yAxisKeys[0]} name={yAxisKeys[0]} unit="" />
+            <Tooltip content={<CustomTooltip />} cursor={{ strokeDasharray: '3 3' }} />
+            <Legend />
+            <Scatter name={title} data={data} fill={COLORS[globalIndex % COLORS.length]} />
+          </ScatterChart>
         );
       case 'radar':
-        return (
-          <CommonContainer key={index}>
-            <RadarChart cx="50%" cy="50%" outerRadius="80%" data={data}>
-              <PolarGrid />
-              <PolarAngleAxis dataKey={xAxisKey} tick={{ fill: '#6b7280', fontSize: 12 }} />
-              <PolarRadiusAxis angle={30} domain={[0, 'auto']} />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Radar key={key} name={key} dataKey={key} stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.4} />
-              ))}
-              <Legend />
-              <Tooltip content={<CustomTooltip />} />
-            </RadarChart>
-          </CommonContainer>
+        return renderContainer(
+          <RadarChart cx="50%" cy="50%" outerRadius="80%" data={data}>
+            <PolarGrid />
+            <PolarAngleAxis dataKey={xAxisKey} tick={{ fill: '#6b7280', fontSize: 12 }} />
+            <PolarRadiusAxis angle={30} domain={[0, 'auto']} />
+            {yAxisKeys.map((key: string, i: number) => (
+              <Radar key={key} name={key} dataKey={key} stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.4} />
+            ))}
+            <Legend />
+            <Tooltip content={<CustomTooltip />} />
+          </RadarChart>
         );
       case 'funnel':
-        return (
-          <CommonContainer key={index}>
-            <FunnelChart>
-              <Tooltip content={<CustomTooltip />} />
-              <Funnel
-                dataKey={yAxisKeys[0] || 'value'}
-                data={data}
-                isAnimationActive
-              >
-                <LabelList position="right" fill="#000" stroke="none" dataKey={xAxisKey || 'name'} />
-              </Funnel>
-            </FunnelChart>
-          </CommonContainer>
+        return renderContainer(
+          <FunnelChart>
+            <Tooltip content={<CustomTooltip />} />
+            <Funnel
+              dataKey={yAxisKeys[0] || 'value'}
+              data={data}
+              isAnimationActive
+            >
+              <LabelList position="right" fill="#000" stroke="none" dataKey={xAxisKey || 'name'} />
+            </Funnel>
+          </FunnelChart>
         );
       case 'treemap':
-        return (
-          <CommonContainer key={index}>
-            <TreemapComponent
-              data={data}
-              dataKey={yAxisKeys[0] || 'size'}
-              ratio={4 / 3}
-              stroke="#fff"
-              fill="#8884d8"
-              content={(props: any) => {
-                const { root, depth, x, y, width, height, index, name } = props;
-                return (
-                  <g>
-                    <rect
-                      x={x}
-                      y={y}
-                      width={width}
-                      height={height}
-                      style={{
-                        fill: depth < 2 ? COLORS[Math.floor(index / root.children.length * 6)] : 'none',
-                        stroke: '#fff',
-                        strokeWidth: 2 / (depth + 1e-10),
-                        strokeOpacity: 1 / (depth + 1e-10),
-                      }}
-                    />
-                    {depth === 1 ? (
-                      <text
-                        x={x + width / 2}
-                        y={y + height / 2 + 7}
-                        textAnchor="middle"
-                        fill="#fff"
-                        fontSize={14}
-                      >
-                        {name}
-                      </text>
-                    ) : null}
-                  </g>
-                );
-              }}
-            >
-              <Tooltip content={<CustomTooltip />} />
-            </TreemapComponent>
-          </CommonContainer>
+        return renderContainer(
+          <TreemapComponent
+            data={data}
+            dataKey={yAxisKeys[0] || 'size'}
+            ratio={4 / 3}
+            stroke="#fff"
+            fill="#8884d8"
+            content={(props: any) => {
+              const { root, depth, x, y, width, height, index, name } = props;
+              return (
+                <g>
+                  <rect
+                    x={x}
+                    y={y}
+                    width={width}
+                    height={height}
+                    style={{
+                      fill: depth < 2 ? COLORS[Math.floor(index / root.children.length * 6)] : 'none',
+                      stroke: '#fff',
+                      strokeWidth: 2 / (depth + 1e-10),
+                      strokeOpacity: 1 / (depth + 1e-10),
+                    }}
+                  />
+                  {depth === 1 ? (
+                    <text
+                      x={x + width / 2}
+                      y={y + height / 2 + 7}
+                      textAnchor="middle"
+                      fill="#fff"
+                      fontSize={14}
+                    >
+                      {name}
+                    </text>
+                  ) : null}
+                </g>
+              );
+            }}
+          >
+            <Tooltip content={<CustomTooltip />} />
+          </TreemapComponent>
         );
       case 'kpi':
         const kpiValue = data[0]?.value || 0;
-        return <KPICard key={index} title={title} value={kpiValue} description={description} />;
+        return <KPICard key={globalIndex} title={title} value={kpiValue} description={description} />;
       default:
         return (
-          <div key={index} className="bg-red-50 p-4 rounded-lg text-red-600 text-sm">
+          <div key={globalIndex} className="bg-red-50 p-4 rounded-lg text-red-600 text-sm">
             Unsupported chart type: {type}
           </div>
         );
@@ -396,9 +444,18 @@ export const DashboardView: React.FC = () => {
     );
   }
 
+  /* Split charts into KPI and others, preserving global index for efficient updates/deletes */
   const charts = currentDashboard.charts || [];
-  const kpiCharts = charts.filter((c: any) => c.type === 'kpi');
-  const otherCharts = charts.filter((c: any) => c.type !== 'kpi');
+  const kpiElements: JSX.Element[] = [];
+  const otherElements: JSX.Element[] = [];
+
+  charts.forEach((chart: any, index: number) => {
+    if (chart.type === 'kpi') {
+      kpiElements.push(renderChart(chart, index));
+    } else {
+      otherElements.push(renderChart(chart, index));
+    }
+  });
 
   return (
     <div className="min-h-screen bg-gray-50 p-6 md:p-8">
@@ -450,14 +507,14 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {/* KPIs Grid */}
-        {kpiCharts.length > 0 && (
+        {kpiElements.length > 0 && (
           <div>
             <h2 className="text-xl font-bold text-gray-800 mb-4 flex items-center gap-2">
               <Activity className="w-5 h-5 text-blue-600" />
               Key Metrics
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              {kpiCharts.map((chart: any, i: number) => renderChart(chart, i))}
+              {kpiElements}
             </div>
           </div>
         )}
@@ -468,9 +525,9 @@ export const DashboardView: React.FC = () => {
             <PieChartIcon className="w-5 h-5 text-purple-600" />
             Visualizations
           </h2>
-          {otherCharts.length > 0 ? (
+          {otherElements.length > 0 ? (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {otherCharts.map((chart: any, i: number) => renderChart(chart, i))}
+              {otherElements}
             </div>
           ) : (
             <div className="text-center py-12">
@@ -497,25 +554,42 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {/* Insights Section */}
-        {currentDashboard.insights && currentDashboard.insights.length > 0 && (
-          <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 border border-blue-100">
-            <h2 className="text-lg font-bold text-blue-900 mb-4 flex items-center gap-2">
-              <TrendingUp className="w-5 h-5" />
-              AI Insights
-            </h2>
-            <div className="grid md:grid-cols-2 gap-4">
-              {currentDashboard.insights.map((insight: string, idx: number) => (
-                <div key={idx} className="bg-white/60 p-3 rounded-lg flex items-start gap-3 backdrop-blur-sm">
-                  <div className="mt-1 w-2 h-2 rounded-full bg-blue-500 flex-shrink-0" />
-                  <p className="text-sm text-blue-800 leading-relaxed">{insight}</p>
-                </div>
-              ))}
+        {
+          currentDashboard.insights && currentDashboard.insights.length > 0 && (
+            <div className="bg-gradient-to-br from-blue-50 to-indigo-50 rounded-xl p-6 border border-blue-100">
+              <h2 className="text-lg font-bold text-blue-900 mb-4 flex items-center gap-2">
+                <TrendingUp className="w-5 h-5" />
+                AI Insights
+              </h2>
+              <div className="grid md:grid-cols-2 gap-4">
+                {currentDashboard.insights.map((insight: string, idx: number) => (
+                  <div key={idx} className="bg-white/60 p-3 rounded-lg flex items-start gap-3 backdrop-blur-sm">
+                    <div className="mt-1 w-2 h-2 rounded-full bg-blue-500 flex-shrink-0" />
+                    <p className="text-sm text-blue-800 leading-relaxed">{insight}</p>
+                  </div>
+                ))}
+              </div>
             </div>
-          </div>
-        )}
+          )
+        }
 
-      </div>
-    </div>
+      </div >
+
+      {/* Chart Action Modal */}
+      {
+        activeChartIndex !== null && currentDashboard && (
+          <ChartActionModal
+            isOpen={showActionModal}
+            onClose={() => setShowActionModal(false)}
+            chartIndex={activeChartIndex}
+            chartTitle={currentDashboard.charts?.[activeChartIndex]?.title || 'Chart'}
+            sessionId={sessionId}
+            tableName={activeDashboardKey === 'default' ? undefined : (isMultiTable ? activeDashboardKey : undefined)}
+            onChartUpdated={handleChartUpdate}
+          />
+        )
+      }
+    </div >
   );
 };
 
