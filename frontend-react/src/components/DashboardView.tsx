@@ -1,38 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import {
-  BarChart, Bar, LineChart, Line, AreaChart, Area, ScatterChart, Scatter,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-  RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
-  FunnelChart, Funnel, LabelList, Treemap
-} from 'recharts';
+import Plot from 'react-plotly.js';
 import {
   BarChart3, Loader2, ArrowLeft, RefreshCw, FileText, PlusCircle,
   TrendingUp, Activity, PieChart as PieChartIcon, MoreVertical, Trash2, Edit
 } from 'lucide-react';
-import { InteractivePieChart } from './InteractivePieChart';
 import { ChartActionModal } from './ChartActionModal';
 import { generateDashboard, addDashboardCharts } from '../services/api';
 import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
-
-// Professional color palette matching the modern aesthetic
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-white p-3 border border-gray-100 shadow-lg rounded-lg text-sm z-50">
-        <p className="font-semibold text-gray-700 mb-1">{label}</p>
-        {payload.map((entry: any, index: number) => (
-          <p key={index} style={{ color: entry.color || entry.payload?.fill || '#3b82f6' }}>
-            {entry.name}: {typeof entry.value === 'number' ? entry.value.toLocaleString() : entry.value}
-          </p>
-        ))}
-      </div>
-    );
-  }
-  return null;
-};
 
 const KPICard = ({ title, value, description }: { title: string, value: string | number, description?: string }) => (
   <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-shadow">
@@ -107,7 +82,7 @@ const CommonContainer = ({
       </div>
     </div>
     {description && <p className="text-sm text-gray-400 mb-4 truncate">{description}</p>}
-    {/* Invisible backdrop to close menu when clicking outside - simplified version using fixed overlay */}
+    {/* Invisible backdrop to close menu when clicking outside */}
     {openMenuIndex === index && (
       <div
         className="fixed inset-0 z-0"
@@ -115,9 +90,7 @@ const CommonContainer = ({
       />
     )}
     <div className="flex-1 w-full min-h-0 relative z-0">
-      <ResponsiveContainer width="100%" height="100%">
-        {children}
-      </ResponsiveContainer>
+      {children}
     </div>
   </div>
 );
@@ -199,7 +172,6 @@ export const DashboardView: React.FC = () => {
     const updatedCharts = [...currentDashboard.charts];
     updatedCharts.splice(index, 1);
 
-    // Create updated dashboard object maintaining structure
     const updatedDashboard = {
       ...currentDashboard,
       charts: updatedCharts
@@ -236,11 +208,7 @@ export const DashboardView: React.FC = () => {
   };
 
   const renderChart = (chart: any, globalIndex: number) => {
-    const { type, data, config, title, description } = chart;
-    const xAxisKey = config?.xAxisKey || Object.keys(data?.[0] || {})[0]; // Fallback to first key
-    const yAxisKeys = config?.yAxisKeys || Object.keys(data?.[0] || {}).filter(k => k !== xAxisKey); // Fallback to other keys
-
-    const TreemapComponent = Treemap as any;
+    const { title, description, data } = chart;
 
     // Helper to render CommonContainer with standard props
     const renderContainer = (children: React.ReactNode) => (
@@ -258,7 +226,7 @@ export const DashboardView: React.FC = () => {
       </CommonContainer>
     );
 
-    if (!data || data.length === 0) {
+    if (!data) {
       return renderContainer(
         <div className="flex items-center justify-center h-full text-gray-400 text-sm">
           No data available
@@ -266,139 +234,44 @@ export const DashboardView: React.FC = () => {
       );
     }
 
-    switch (type?.toLowerCase()) {
-      case 'bar':
-        return renderContainer(
-          <BarChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-            <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-            <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f9fafb' }} />
-            <Legend iconType="circle" />
-            {yAxisKeys.map((key: string, i: number) => (
-              <Bar key={key} dataKey={key} fill={COLORS[i % COLORS.length]} radius={[4, 4, 0, 0]} maxBarSize={60} />
-            ))}
-          </BarChart>
-        );
-      case 'line':
-        return renderContainer(
-          <LineChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-            <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend iconType="circle" />
-            {yAxisKeys.map((key: string, i: number) => (
-              <Line key={key} type="monotone" dataKey={key} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
-            ))}
-          </LineChart>
-        );
-      case 'area':
-        return renderContainer(
-          <AreaChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-            <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-            <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-            <Tooltip content={<CustomTooltip />} />
-            <Legend iconType="circle" />
-            {yAxisKeys.map((key: string, i: number) => (
-              <Area key={key} type="monotone" dataKey={key} stackId="1" stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.2} />
-            ))}
-          </AreaChart>
-        );
-      case 'pie':
-        return renderContainer(
-          <InteractivePieChart data={data} xAxisKey={xAxisKey} yAxisKeys={yAxisKeys} />
-        );
-      case 'scatter':
-        return renderContainer(
-          <ScatterChart margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" />
-            <XAxis type="number" dataKey={xAxisKey} name={xAxisKey} unit="" />
-            <YAxis type="number" dataKey={yAxisKeys[0]} name={yAxisKeys[0]} unit="" />
-            <Tooltip content={<CustomTooltip />} cursor={{ strokeDasharray: '3 3' }} />
-            <Legend />
-            <Scatter name={title} data={data} fill={COLORS[globalIndex % COLORS.length]} />
-          </ScatterChart>
-        );
-      case 'radar':
-        return renderContainer(
-          <RadarChart cx="50%" cy="50%" outerRadius="80%" data={data}>
-            <PolarGrid />
-            <PolarAngleAxis dataKey={xAxisKey} tick={{ fill: '#6b7280', fontSize: 12 }} />
-            <PolarRadiusAxis angle={30} domain={[0, 'auto']} />
-            {yAxisKeys.map((key: string, i: number) => (
-              <Radar key={key} name={key} dataKey={key} stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.4} />
-            ))}
-            <Legend />
-            <Tooltip content={<CustomTooltip />} />
-          </RadarChart>
-        );
-      case 'funnel':
-        return renderContainer(
-          <FunnelChart>
-            <Tooltip content={<CustomTooltip />} />
-            <Funnel
-              dataKey={yAxisKeys[0] || 'value'}
-              data={data}
-              isAnimationActive
-            >
-              <LabelList position="right" fill="#000" stroke="none" dataKey={xAxisKey || 'name'} />
-            </Funnel>
-          </FunnelChart>
-        );
-      case 'treemap':
-        return renderContainer(
-          <TreemapComponent
-            data={data}
-            dataKey={yAxisKeys[0] || 'size'}
-            ratio={4 / 3}
-            stroke="#fff"
-            fill="#8884d8"
-            content={(props: any) => {
-              const { root, depth, x, y, width, height, index, name } = props;
-              return (
-                <g>
-                  <rect
-                    x={x}
-                    y={y}
-                    width={width}
-                    height={height}
-                    style={{
-                      fill: depth < 2 ? COLORS[Math.floor(index / root.children.length * 6)] : 'none',
-                      stroke: '#fff',
-                      strokeWidth: 2 / (depth + 1e-10),
-                      strokeOpacity: 1 / (depth + 1e-10),
-                    }}
-                  />
-                  {depth === 1 ? (
-                    <text
-                      x={x + width / 2}
-                      y={y + height / 2 + 7}
-                      textAnchor="middle"
-                      fill="#fff"
-                      fontSize={14}
-                    >
-                      {name}
-                    </text>
-                  ) : null}
-                </g>
-              );
-            }}
-          >
-            <Tooltip content={<CustomTooltip />} />
-          </TreemapComponent>
-        );
-      case 'kpi':
-        const kpiValue = data[0]?.value || 0;
-        return <KPICard key={globalIndex} title={title} value={kpiValue} description={description} />;
-      default:
-        return (
-          <div key={globalIndex} className="bg-red-50 p-4 rounded-lg text-red-600 text-sm">
-            Unsupported chart type: {type}
-          </div>
-        );
+    const chartData = data?.data || data; // Handle both simplified and full objects (if legacy)
+    const chartLayout = data?.layout || {};
+
+    // Detect if this is a KPI (an indicator chart)
+    const isKPI = chartData?.[0]?.type === 'indicator';
+
+    if (isKPI) {
+      // Use our custom KPI card for consistency
+      const kpiValue = chartData[0].value;
+      return (
+        <KPICard
+          key={`${title}-${globalIndex}`}
+          title={title}
+          value={kpiValue}
+          description={description}
+        />
+      );
     }
+
+    return renderContainer(
+      <Plot
+        data={chartData}
+        layout={{
+          ...chartLayout,
+          autosize: true,
+          margin: { t: 30, r: 20, l: 40, b: 40 },
+          showlegend: true,
+          legend: { orientation: 'h', y: -0.2 },
+          font: { family: 'Inter, sans-serif', color: '#374151' },
+          paper_bgcolor: 'rgba(0,0,0,0)',
+          plot_bgcolor: 'rgba(0,0,0,0)',
+          hoverlabel: { bgcolor: '#FFF', bordercolor: '#E5E7EB', font: { color: '#374151' } }
+        }}
+        useResizeHandler={true}
+        style={{ width: "100%", height: "100%" }}
+        config={{ displayModeBar: false, responsive: true }}
+      />
+    );
   };
 
   // Main Render Logic
@@ -444,16 +317,19 @@ export const DashboardView: React.FC = () => {
     );
   }
 
-  /* Split charts into KPI and others, preserving global index for efficient updates/deletes */
+  /* Split charts into KPI and others */
   const charts = currentDashboard.charts || [];
   const kpiElements: JSX.Element[] = [];
   const otherElements: JSX.Element[] = [];
 
   charts.forEach((chart: any, index: number) => {
-    if (chart.type === 'kpi') {
-      kpiElements.push(renderChart(chart, index));
+    const isKPI = chart.data?.data?.[0]?.type === 'indicator';
+    const element = renderChart(chart, index);
+
+    if (isKPI) {
+      kpiElements.push(element);
     } else {
-      otherElements.push(renderChart(chart, index));
+      otherElements.push(element);
     }
   });
 
@@ -592,4 +468,3 @@ export const DashboardView: React.FC = () => {
     </div >
   );
 };
-

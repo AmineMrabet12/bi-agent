@@ -123,10 +123,10 @@ Be specific and actionable. Only suggest operations that are clearly needed base
     def generate_dashboard_code(self, cleaned_data_summary: Dict[str, Any], sample_data: str, columns: List[str]) -> Dict[str, Any]:
         """Generate JSON dashboard configuration based on data"""
         
-        system_instruction = "You are a World-Class Data Visualization Expert and UI/UX Designer. You design exclusively modern, clean, and professional dashboards. Your charts tell a clear business story. You output strictly valid JSON."
+        system_instruction = "You are a World-Class Data Visualization Expert. You design modern, interactive Plotly dashboards. Your code must be robust and handle data issues gracefully."
         
         prompt = (
-            "Analyze the following data and generate a comprehensive dashboard configuration in JSON format.\n"
+            "Analyze the following data and generate a comprehensive dashboard configuration in JSON format using Plotly.\n"
             "The dashboard should contain 12-15 diverse, meaningful charts that tell a story about the data.\n\n"
             "Data Summary:\n"
             f"{json.dumps(cleaned_data_summary, indent=2)}\n\n"
@@ -138,26 +138,25 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
             "2. Each chart object must have:\n"
             "   - 'id': unique string id\n"
-            "   - 'title': **Business-First Title** (e.g., 'Revenue Trend' NOT 'Date vs Revenue'). be concise.\n"
-            "   - 'type': one of 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'funnel', 'treemap'\n"
+            "   - 'title': **Business-First Title** (e.g., 'Revenue Trend').\n"
+            "   - 'type': 'plotly'\n"
             "   - 'description': short explanation of the business insight\n"
-            "   - 'config': object with 'xAxisKey', 'yAxisKeys', 'colors'\n"
-            "   - 'data_code': Python code snippet that transforms `df` into `chart_data` (list of dicts).\n\n"
+            "   - 'data_code': Python code snippet that creates a Plotly figure `fig` using `plotly.express` (px) or `plotly.graph_objects` (go).\n"
+            "     The code MUST end by assigning `chart_data = json.loads(fig.to_json())`.\n"
+            "     Example: \n"
+            "     ```python\n"
+            "     import plotly.express as px\n"
+            "     import json\n"
+            "     fig = px.bar(df, x='Category', y='Sales', title='Sales by Category')\n"
+            "     chart_data = json.loads(fig.to_json())\n"
+            "     ```\n\n"
             "CRITICAL DESIGN RULES (Must Follow):\n"
-            "1. **Sorting**:\n"
-            "   - Time-Series (Line/Area): ALWAYS sort by Date ASCENDING.\n"
-            "   - Categorical (Bar/Pie): ALWAYS sort by Value DESCENDING (High to Low).\n"
-            "2. **Cardinality & Grouping**:\n"
-            "   - **Pie/Donut**: Use ONLY for < 7 categories. If > 7, use Bar chart OR group rest as 'Others'.\n"
-            "   - **Bar Charts**: For high cardinality (e.g., 'Product Name'), show ONLY Top 10-15. Code: `.nlargest(10, 'Value')`.\n"
-            "3. **Chart Selection**:\n"
-            "   - **Area Charts**: PREFER over Line charts for volume/growth metrics.\n"
-            "   - **Donut**: Use 'pie' type (rendering handles donut style). strictly limit slices.\n"
-            "   - **KPIs**: Include 3-4 key cards. **CRITICAL**: `data_code` MUST return a list with ONE dict: `chart_data = [{'value': 123, 'label': 'Metric'}]`.\n"
-            "4. **Data Code**:\n"
-            "   - Use pandas. Ensure result is a list of dicts: `chart_data = df...to_dict('records')`.\n"
-            "   - Handle NaNs/Inf before returning.\n\n"
-            "Provide ONLY the JSON output. No markdown."
+            "1. **Sorting**: Sort time-series by date, categorical by value (descending).\n"
+            "2. **Styling**: Use a modern template (e.g., `template='plotly_white'`). Ensure clean layouts.\n"
+            "3. **KPIs**: For single number cards, use `go.Indicator`. `chart_data` should contain the serialized figure.\n"
+            "4. **Donut/Pie**: Use `px.pie(..., hole=0.4)` for Donut charts. Limit slices.\n"
+            "5. **Variety**: Use Bar, Line, Area, Pie, Scatter, Box, Violin, Treemap, Sunburst etc.\n\n"
+            "Provide ONLY the JSON output in this format: {\"charts\": [...]}"
         )
 
         try:
@@ -173,7 +172,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         sample_data: str,
         columns: List[str],
     ) -> Dict[str, Any]:
-        """Generate JSON configuration for data quality visualizations (Recharts format)."""
+        """Generate JSON configuration for data quality visualizations (Plotly format)."""
         # Analyze data summary to determine which charts are relevant
         has_missing = False
         try:
@@ -192,51 +191,49 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         # Build dynamic requirements
         required_charts = []
         
-        # 1. Missing Values (Only if issues exist)
+        # 1. Missing Values
         if has_missing:
             required_charts.append("1. Missing Values by Column: Bar chart showing % missing per column (Professional & Clean).")
         
-        # 2. Duplicates (Only if issues exist)
+        # 2. Duplicates
         if has_duplicates:
             required_charts.append("2. Duplicate Records: Pie chart or Bar chart showing Duplicate vs Unique rows.")
 
-        # 3. Completeness/Quality Score (Always good for summary)
+        # 3. Completeness/Quality Score
         required_charts.append("3. Data Quality Radar Score: A professional radar chart combining Completeness, Uniqueness, Consistency, and Validity.")
 
-        # 4. Distributions (Always useful for understanding data shape)
+        # 4. Distributions
         required_charts.append("4. Key Metric Distributions: Histograms (as Bar charts) for top 1-2 key numeric columns to show data spread.")
 
-        # 5. Time Series (If applicable)
+        # 5. Time Series
         required_charts.append("5. Volume over Time: Line chart showing row counts over time (ONLY if a datetime column exists).")
 
-        required_charts_str = "\n".join(required_charts)
+        required_charts_str = "\\n".join(required_charts)
 
         system_instruction = (
             "You are a Senior Data Visualization Expert. "
-            "You design clean, professional, and minimalist Recharts-compatible JSON configurations. "
+            "You design clean, professional Plotly charts. "
             "Focus on 'exec-ready' visuals: simple colors, clear titles, and no clutter. "
-            "If the data is perfect (no missing, no duplicates), focus on showing the Data Distribution and Quality Score."
         )
 
         prompt = (
-            "Generate a JSON configuration for a set of Data Quality charts.\n\n"
-            "Data Summary:\n"
-            f"{json.dumps(data_summary, indent=2)}\n\n"
-            "Available Columns:\n"
-            f"{columns}\n\n"
-            "Sample Data:\n"
-            f"{sample_data}\n\n"
-            "--- REQUIRED CHARTS (Include ONLY if relevant based on data) ---\n"
-            f"{required_charts_str}\n\n"
-            "REQUIREMENTS:\n"
-            "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\n"
-            "2. Each chart object must have: 'id', 'title', 'type', 'description', 'config', and 'data_code'.\n"
-            "3. 'type' can be 'bar', 'line', 'pie', 'area', 'scatter', 'kpi', 'radar', 'treemap'.\n"
-            "4. 'data_code' is Python code that transforms the input dataframe `df` into `chart_data` list of dicts.\n"
-            "5. Styling: Use professional titles (e.g., 'Completeness Analysis', 'Record Distribution').\n"
-            "6. If Missing/Duplicates are 0, DO NOT generate charts for them. The user already sees summary cards for 0 values.\n"
-            "7. For Radar, use 'radar' type with xAxisKey for the metric name and yAxisKeys for the value.\n"
-            "Provide ONLY the JSON output."
+            "Generate a JSON configuration for a set of Data Quality charts using Plotly.\\n\\n"
+            "Data Summary:\\n"
+            f"{json.dumps(data_summary, indent=2)}\\n\\n"
+            "Available Columns:\\n"
+            f"{columns}\\n\\n"
+            "Sample Data:\\n"
+            f"{sample_data}\\n\\n"
+            "--- REQUIRED CHARTS (Include ONLY if relevant based on data) ---\\n"
+            f"{required_charts_str}\\n\\n"
+            "REQUIREMENTS:\\n"
+            "1. Generate a JSON object with a 'charts' key containing a list of chart objects.\\n"
+            "2. Each chart object must have: 'id', 'title', 'type'='plotly', 'description', and 'data_code'.\\n"
+            "3. 'data_code' MUST create a Plotly figure `fig` and assign `chart_data = json.loads(fig.to_json())`.\\n"
+            "4. Styling: Use `template='plotly_white'`.\\n"
+            "5. If Missing/Duplicates are 0, DO NOT generate charts for them.\\n"
+            "6. For Quality Score, use a Radar chart (`px.line_polar` or `go.Scatterpolar`).\\n"
+            "Provide ONLY the JSON output in this format: {{\"charts\": [...]}}"
         )
 
         try:
@@ -252,31 +249,29 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         columns: List[str],
         existing_chart_titles: List[str],
     ) -> Dict[str, Any]:
-        """Generate ADDITIONAL dashboard charts in Recharts JSON format."""
+        """Generate ADDITIONAL dashboard charts in Plotly JSON format."""
         existing_titles_str = ", ".join(f'"{t}"' for t in existing_chart_titles) if existing_chart_titles else "(none yet)"
         
-        system_instruction = "You are a World-Class Data Visualization Expert. You design modern Recharts-compatible JSON configurations. You create only professional, filtered, and sorted visualizations."
+        system_instruction = "You are a World-Class Data Visualization Expert. You design modern Plotly charts. You create only professional, filtered, and sorted visualizations."
         
         prompt = (
-            "The user already has a dashboard with these chart titles:\n"
-            f"[{existing_titles_str}]\n\n"
-            "Based on the same cleaned data, generate a JSON configuration for 3-5 ADDITIONAL charts that are DIFFERENT from the above.\n"
-            "Do NOT duplicate existing visualizations. Choose new angles, different dimensions, and new chart types.\n\n"
-            "Data Summary:\n"
-            f"{json.dumps(cleaned_data_summary, indent=2)}\n\n"
-            "Available Columns:\n"
-            f"{columns}\n\n"
-            "Sample Data:\n"
-            f"{sample_data}\n\n"
-            "REQUIREMENTS & RULES:\n"
-            "1. **Business-First Titles**: Concise, business-oriented titles (e.g., 'Revenue by Region').\n"
-            "2. **Strict Sorting**: Time=Asc, Value=Desc.\n"
-            "3. **Top N**: For Bar/Pie, always limit to Top 10 or Top 5. No cluttered charts.\n"
-            "4. **KPIs**: If generating KPIs, `data_code` MUST return `[{'value': <number>, 'label': 'Metric'}]`.\n"
-            "5. **Variety**: Try to use Radar, Treemap, or Funnel if data supports it and logic allows.\n"
-            "6. Schema:\n"
-            "   - 'id', 'title', 'type', 'description', 'config', 'data_code'\n\n"
-            "Provide ONLY the JSON output."
+            "The user already has a dashboard with these chart titles:\\n"
+            f"[{existing_titles_str}]\\n\\n"
+            "Based on the same cleaned data, generate a JSON configuration for 3-5 ADDITIONAL charts that are DIFFERENT from the above.\\n"
+            "Do NOT duplicate existing visualizations. Choose new angles, different dimensions, and new chart types.\\n\\n"
+            "Data Summary:\\n"
+            f"{json.dumps(cleaned_data_summary, indent=2)}\\n\\n"
+            "Available Columns:\\n"
+            f"{columns}\\n\\n"
+            "Sample Data:\\n"
+            f"{sample_data}\\n\\n"
+            "REQUIREMENTS & RULES:\\n"
+            "1. **Business-First Titles**: Concise, business-oriented titles (e.g., 'Revenue by Region').\\n"
+            "2. **Strict Sorting**: Time=Asc, Value=Desc.\\n"
+            "3. **Top N**: Limit high cardinality categories to Top 10.\\n"
+            "4. **Format**: Each chart object must have 'id', 'title', 'type'='plotly', 'description', and 'data_code'.\\n"
+            "5. **Data Code**: Python code that creates a Plotly figure `fig` and assigns `chart_data = json.loads(fig.to_json())`.\\n\\n"
+            "Provide ONLY the JSON output in this format: {{\"charts\": [...]}}"
         )
         
         try:
@@ -295,7 +290,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         action: str,
         user_request: str = "",
     ) -> Dict[str, Any]:
-        """Generate a single chart configuration in Recharts JSON format."""
+        """Generate a single chart configuration in Plotly JSON format."""
         action_instructions = {
             "regenerate": "Create a NEW chart configuration that shows similar or related insights.",
             "fix": "FIX the chart configuration: identify and correct any errors in types, keys, or data_code.",
@@ -304,9 +299,9 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         }
         instruction = action_instructions.get(action, action_instructions["custom"])
         
-        system_instruction = "You are an expert Data Visualization Engineer. You design single Recharts-compatible JSON configurations. Return only JSON."
+        system_instruction = "You are an expert Data Visualization Engineer. You design single Plotly chart configurations. Return only JSON."
         
-        prompt = f"""Generate a single Recharts chart configuration JSON object.
+        prompt = f"""Generate a single Plotly chart configuration JSON object.
                     
         Data Summary: {json.dumps(cleaned_data_summary)}
         Columns: {columns}
@@ -314,7 +309,9 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         Instruction: {instruction}
         Current Chart: {chart_title} ({chart_type})
         
-        The JSON must have: 'title', 'type', 'description', 'config' (xAxisKey, yAxisKeys, colors), and 'data_code' (Python code string that creates `chart_data`).
+        The JSON must have: 'title', 'type'='plotly', 'description', and 'data_code'.
+        'data_code' must be Python code that creates a Plotly figure `fig` and assigns `chart_data = json.loads(fig.to_json())`.
+        Wrap chart creation in try/except and print error if fails.
         """
         
         try:
@@ -355,7 +352,7 @@ CRITICAL RULES:
 - Use the key name "figure" not "fig". Example: return {{ "title": "My Chart", "figure": fig, "type": "bar" }}
 - Use only columns from the list above. After groupby, use .reset_index(name='count') for .size(); for other aggregations use .reset_index().
 - Use pandas as pd, plotly.express as px, plotly.graph_objects as go, numpy as np (already in scope).
-- Create the Plotly figure in a variable (e.g. fig = px.bar(...)), then return {{ "title": "...", "figure": fig, "type": "bar" }}.
+- Create the Plotly figure in a variable (e.g. fig = px.bar(...)), then return {{ "title": "...", "figure": fig, "type": "bar" }} or return {{ "title": "...", "figure": fig.to_json(), "type": "bar" }}.
 - Wrap chart creation in try/except and return the chart dict on success.
 
 Respond with VALID PYTHON CODE ONLY (no markdown)."""

@@ -1,50 +1,10 @@
 import React, { useState } from 'react';
+import Plot from 'react-plotly.js';
 import { Modal } from './Modal';
-import {
-  BarChart, Bar, LineChart, Line, AreaChart, Area, ScatterChart, Scatter,
-  XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer,
-  RadarChart, Radar, PolarGrid, PolarAngleAxis, PolarRadiusAxis,
-  FunnelChart, Funnel, LabelList, Treemap
-} from 'recharts';
-import { InteractivePieChart } from './InteractivePieChart';
-import { BarChart3, Loader2, SkipForward, Database, Columns, AlertCircle, Copy, HardDrive, Activity } from 'lucide-react';
+import { BarChart3, Loader2, SkipForward, Database, Columns, AlertCircle, Copy, HardDrive } from 'lucide-react';
 import { getDataQuality } from '../services/api';
 import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
-
-// Professional color palette matching the modern aesthetic
-const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#06b6d4', '#f97316'];
-
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-white p-3 border border-gray-100 shadow-lg rounded-lg text-sm z-50">
-        <p className="font-semibold text-gray-700 mb-1">{label}</p>
-        {payload.map((entry: any, index: number) => (
-          <p key={index} style={{ color: entry.color || entry.payload?.fill || '#3b82f6' }}>
-            {entry.name}: {typeof entry.value === 'number' ? entry.value.toLocaleString() : entry.value}
-          </p>
-        ))}
-      </div>
-    );
-  }
-  return null;
-};
-
-const KPICard = ({ title, value, description }: { title: string, value: string | number, description?: string }) => (
-  <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-shadow">
-    <div className="flex items-start justify-between">
-      <div>
-        <p className="text-sm font-medium text-gray-500 mb-1">{title}</p>
-        <h3 className="text-2xl font-bold text-gray-900">{typeof value === 'number' ? value.toLocaleString() : value}</h3>
-        {description && <p className="text-xs text-gray-400 mt-2">{description}</p>}
-      </div>
-      <div className="p-2 bg-blue-50 rounded-lg">
-        <Activity className="w-5 h-5 text-blue-600" />
-      </div>
-    </div>
-  </div>
-);
 
 export const DataQualityModal: React.FC = () => {
   const { sessionId, tableNames, isMultiTable, selectedTable, currentStep, setCurrentStep, updateStepStatus, setErrorPopup, dataQualityResults, setDataQualityResult } = useStore();
@@ -109,21 +69,19 @@ export const DataQualityModal: React.FC = () => {
   const memoryMB = (memoryBytes / (1024 * 1024)).toFixed(2);
 
   const renderChart = (chart: any, index: number) => {
-    const { type, data, config, title, description } = chart;
+    const { title, description, data } = chart;
 
     const CommonContainer = ({ children }: { children: React.ReactNode }) => (
       <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-all h-[350px] flex flex-col">
         <h3 className="text-lg font-semibold text-gray-800 mb-1">{title}</h3>
         {description && <p className="text-sm text-gray-400 mb-4 truncate">{description}</p>}
         <div className="flex-1 w-full min-h-0">
-          <ResponsiveContainer width="100%" height="100%">
-            {children}
-          </ResponsiveContainer>
+          {children}
         </div>
       </div>
     );
 
-    if (!data || data.length === 0) {
+    if (!data) {
       return (
         <CommonContainer key={index}>
           <div className="flex items-center justify-center h-full text-gray-400 text-sm">
@@ -133,164 +91,29 @@ export const DataQualityModal: React.FC = () => {
       );
     }
 
-    const xAxisKey = config?.xAxisKey || Object.keys(data?.[0] || {})[0];
-    const yAxisKeys = config?.yAxisKeys || Object.keys(data?.[0] || {}).filter(k => k !== xAxisKey);
+    const chartData = data?.data || data;
+    const chartLayout = data?.layout || {};
 
-    const TreemapComponent = Treemap as any;
-
-    switch (type?.toLowerCase()) {
-      case 'bar':
-        return (
-          <CommonContainer key={index}>
-            <BarChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-              <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f9fafb' }} />
-              <Legend iconType="circle" />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Bar key={key} dataKey={key} fill={COLORS[i % COLORS.length]} radius={[4, 4, 0, 0]} maxBarSize={60} />
-              ))}
-            </BarChart>
-          </CommonContainer>
-        );
-      case 'line':
-        return (
-          <CommonContainer key={index}>
-            <LineChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-              <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend iconType="circle" />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Line key={key} type="monotone" dataKey={key} stroke={COLORS[i % COLORS.length]} strokeWidth={2} dot={{ r: 4, strokeWidth: 2 }} activeDot={{ r: 6 }} />
-              ))}
-            </LineChart>
-          </CommonContainer>
-        );
-      case 'area':
-        return (
-          <CommonContainer key={index}>
-            <AreaChart data={data} margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f3f4f6" />
-              <XAxis dataKey={xAxisKey} axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <YAxis axisLine={false} tickLine={false} tick={{ fontSize: 12, fill: '#6b7280' }} />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend iconType="circle" />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Area key={key} type="monotone" dataKey={key} stackId="1" stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.2} />
-              ))}
-            </AreaChart>
-          </CommonContainer>
-        );
-      // Inside renderChart switch:
-      case 'pie':
-        return (
-          <CommonContainer key={index}>
-            <InteractivePieChart data={data} xAxisKey={xAxisKey} yAxisKeys={yAxisKeys} />
-          </CommonContainer>
-        );
-      case 'scatter':
-        return (
-          <CommonContainer key={index}>
-            <ScatterChart margin={{ top: 10, right: 30, left: 0, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis type="number" dataKey={xAxisKey} name={xAxisKey} unit="" />
-              <YAxis type="number" dataKey={yAxisKeys[0]} name={yAxisKeys[0]} unit="" />
-              <Tooltip content={<CustomTooltip />} cursor={{ strokeDasharray: '3 3' }} />
-              <Legend />
-              <Scatter name={title} data={data} fill={COLORS[index % COLORS.length]} />
-            </ScatterChart>
-          </CommonContainer>
-        );
-      case 'radar':
-        return (
-          <CommonContainer key={index}>
-            <RadarChart cx="50%" cy="50%" outerRadius="80%" data={data}>
-              <PolarGrid />
-              <PolarAngleAxis dataKey={xAxisKey} tick={{ fill: '#6b7280', fontSize: 12 }} />
-              <PolarRadiusAxis angle={30} domain={[0, 'auto']} />
-              {yAxisKeys.map((key: string, i: number) => (
-                <Radar key={key} name={key} dataKey={key} stroke={COLORS[i % COLORS.length]} fill={COLORS[i % COLORS.length]} fillOpacity={0.4} />
-              ))}
-              <Legend />
-              <Tooltip content={<CustomTooltip />} />
-            </RadarChart>
-          </CommonContainer>
-        );
-      case 'funnel':
-        return (
-          <CommonContainer key={index}>
-            <FunnelChart>
-              <Tooltip content={<CustomTooltip />} />
-              <Funnel
-                dataKey={yAxisKeys[0] || 'value'}
-                data={data}
-                isAnimationActive
-              >
-                <LabelList position="right" fill="#000" stroke="none" dataKey={xAxisKey || 'name'} />
-              </Funnel>
-            </FunnelChart>
-          </CommonContainer>
-        );
-      case 'treemap':
-        return (
-          <CommonContainer key={index}>
-            <TreemapComponent
-              data={data}
-              dataKey={yAxisKeys[0] || 'size'}
-              ratio={4 / 3}
-              stroke="#fff"
-              fill="#8884d8"
-              content={(props: any) => {
-                const { root, depth, x, y, width, height, index, name } = props;
-                return (
-                  <g>
-                    <rect
-                      x={x}
-                      y={y}
-                      width={width}
-                      height={height}
-                      style={{
-                        fill: depth < 2 ? COLORS[Math.floor(index / root.children.length * 6)] : 'none',
-                        stroke: '#fff',
-                        strokeWidth: 2 / (depth + 1e-10),
-                        strokeOpacity: 1 / (depth + 1e-10),
-                      }}
-                    />
-                    {depth === 1 ? (
-                      <text
-                        x={x + width / 2}
-                        y={y + height / 2 + 7}
-                        textAnchor="middle"
-                        fill="#fff"
-                        fontSize={14}
-                      >
-                        {name}
-                      </text>
-                    ) : null}
-                  </g>
-                );
-              }}
-            >
-              <Tooltip content={<CustomTooltip />} />
-            </TreemapComponent>
-          </CommonContainer>
-        );
-      case 'kpi':
-        const kpiValue = data[0]?.value || 0;
-        return <KPICard key={index} title={title} value={kpiValue} description={description} />;
-      default:
-        // Fallback for unknown types or if 'kpi' was missed
-        return (
-          <CommonContainer key={index}>
-            <div className="flex items-center justify-center h-full text-red-500">
-              Unsupported chart type: {type}
-            </div>
-          </CommonContainer>
-        );
-    }
+    return (
+      <CommonContainer key={index}>
+        <Plot
+          data={chartData}
+          layout={{
+            ...chartLayout,
+            autosize: true,
+            margin: { t: 30, r: 20, l: 40, b: 40 },
+            showlegend: true,
+            legend: { orientation: 'h', y: -0.2 },
+            font: { family: 'Inter, sans-serif', color: '#374151' },
+            paper_bgcolor: 'rgba(0,0,0,0)',
+            plot_bgcolor: 'rgba(0,0,0,0)',
+          }}
+          useResizeHandler={true}
+          style={{ width: "100%", height: "100%" }}
+          config={{ displayModeBar: false, responsive: true }}
+        />
+      </CommonContainer>
+    );
   };
 
   return (

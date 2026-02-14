@@ -41,14 +41,27 @@ class DashboardGenerator:
     def process_dashboard_config(df: pd.DataFrame, dashboard_config: Dict[str, Any]) -> Dict[str, Any]:
         """Process the dashboard configuration and execute data code for each chart"""
         
-        charts = dashboard_config.get("charts", [])
+        # Handle case where LLM returns a list of charts directly
+        if isinstance(dashboard_config, list):
+            charts = dashboard_config
+        else:
+            charts = dashboard_config.get("charts", [])
         processed_charts = []
         
         exec_globals = {
             'pd': pd,
             'np': np,
-            'df': df
+            'df': df,
+            'json': json,
+            'px': None, # Deferred import or import here
+            'go': None
         }
+        # Import plotly dynamically to avoid overhead if not used? 
+        # Actually better to just import at top of file or here.
+        import plotly.express as px
+        import plotly.graph_objects as go
+        exec_globals['px'] = px
+        exec_globals['go'] = go
         
         for chart in charts:
             try:
