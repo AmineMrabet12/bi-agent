@@ -62,6 +62,14 @@ export const uploadSqlTables = async (connectionData: any) => {
 };
 
 // Data Modeling APIs
+export const saveModel = async (
+  sessionId: string,
+  modelConfig: any
+) => {
+  const response = await api.post('/api/save-model', { session_id: sessionId, model_config: modelConfig });
+  return response.data;
+};
+
 export const joinTables = async (sessionId: string, joinConfig: any[], preview: boolean = false, outputTableName: string = 'joined_table') => {
   const response = await api.post('/api/join-tables', {
     session_id: sessionId,
@@ -164,6 +172,14 @@ export const generateReport = async (
     charts,
     session_id: sessionId,
     table_name: tableName,
+  });
+  return response.data;
+};
+
+export const autoModel = async (sessionId: string, tableNames: string[]) => {
+  const response = await api.post('/api/auto-model', {
+    session_id: sessionId,
+    table_names: tableNames,
   });
   return response.data;
 };

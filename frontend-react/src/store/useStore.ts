@@ -3,8 +3,8 @@ import { create } from 'zustand';
 export interface PipelineStep {
   id: string;
   name: string;
-  status: 'pending' | 'in_progress' | 'completed' | 'error' | 'skipped';
-  data?: any;
+  status: 'pending' | 'in_progress' | 'completed' | 'error' | 'skipped' | 'review';
+  result?: any;
 }
 
 export interface AppState {
@@ -28,6 +28,10 @@ export interface AppState {
 
   modelingNodes: any[]; // Persist nodes
   modelingEdges: any[]; // Persist edges
+  modelSchema: { fact_tables: string[], dimension_tables: string[], reasoning: string } | null;
+  autoModelingStatus: 'idle' | 'analyzing' | 'completed' | 'error';
+  setAutoModelingStatus: (status: 'idle' | 'analyzing' | 'completed' | 'error') => void;
+
   dashboards: Record<string, any>; // Persist dashboards per table
   reports: Record<string, any>; // Persist reports per table
   dataQualityResults: Record<string, any>; // Persist data quality per table
@@ -52,6 +56,7 @@ export interface AppState {
   clearReportCache: () => void;
   setModelingNodes: (nodes: any[]) => void;
   setModelingEdges: (edges: any[]) => void;
+  setModelSchema: (schema: { fact_tables: string[], dimension_tables: string[], reasoning: string } | null) => void;
   setErrorPopup: (message: string | null) => void;
   reset: () => void;
 }
@@ -85,9 +90,13 @@ export const useStore = create<AppState>((set) => ({
   errorPopupMessage: null,
   modelingNodes: [],
   modelingEdges: [],
+  modelSchema: null,
   dashboards: {},
   reports: {},
   dataQualityResults: {},
+  autoModelingStatus: 'idle',
+
+  setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
 
   setSessionId: (id) => set({ sessionId: id }),
 
@@ -169,6 +178,7 @@ export const useStore = create<AppState>((set) => ({
     })),
   setModelingNodes: (nodes) => set({ modelingNodes: nodes }),
   setModelingEdges: (edges) => set({ modelingEdges: edges }),
+  setModelSchema: (schema) => set({ modelSchema: schema }),
   setErrorPopup: (message) => set({ errorPopupMessage: message }),
 
   reset: () =>
@@ -195,6 +205,6 @@ export const useStore = create<AppState>((set) => ({
       dashboards: {},
       reports: {},
       dataQualityResults: {},
+      autoModelingStatus: 'idle',
     }),
 }));
-

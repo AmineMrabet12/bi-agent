@@ -768,6 +768,70 @@ async def get_table_schema(request: Dict[str, Any]):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error getting table schema: {str(e)}")
 
+@app.post("/api/auto-model")
+async def auto_model(request: Dict[str, Any]):
+    """Automatically suggest table joins using BI Agent."""
+    try:
+        session_id = request.get("session_id")
+        table_names = request.get("table_names")
+
+        if not session_id or not table_names:
+            raise HTTPException(status_code=400, detail="session_id and table_names are required")
+        
+        # Get schemas for all tables
+        schemas = {}
+        for table in table_names:
+            try:
+                df, _ = _get_df_from_session(session_id, table, data_storage, cleaned_data_storage, use_cleaned=False)
+                if not df.empty:
+                     schemas[table] = {col: str(dtype) for col, dtype in df.dtypes.items()}
+            except Exception as e:
+                print(f"Warning: Could not load schema for {table}: {e}")
+
+        if not schemas:
+             raise HTTPException(status_code=400, detail="Could not load schemas for provided tables")
+
+        # 1. Generate Relationships (with cardinality)
+        relationships = bi_agent.generate_modeling_code(schemas)
+
+        # 2. Suggest Star Schema (Fact/Dim tables)
+        schema_suggestion = bi_agent.suggest_star_schema(schemas, relationships)
+        
+        return {
+            "joins": relationships,
+            "schema_suggestion": schema_suggestion
+        }
+
+    except Exception as e:
+        import traceback
+        print(f"Error in auto-model: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error generating model: {str(e)}")
+
+@app.post("/api/save-model")
+async def save_model(request: Dict[str, Any]):
+    """Save the logical data model (relationships and schema roles) without joining."""
+    try:
+        session_id = request.get("session_id")
+        model_config = request.get("model_config") # Expected: { edges: [], nodes: [] } or similar
+
+        if not session_id or not model_config:
+            raise HTTPException(status_code=400, detail="session_id and model_config are required")
+
+        if session_id not in data_storage:
+             print(f"Warning: session_id {session_id} not found in data_storage. Creating new session.")
+             data_storage[session_id] = {}
+
+        # Store the model schema
+        data_storage[session_id]["model_schema"] = model_config
+        data_storage[session_id]["is_multi_table"] = True # Ensure multi-table flag is set
+        
+        return {"status": "success", "message": "Data model saved successfully"}
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Failed to save model: {str(e)}")
+
 @app.post("/api/join-tables")
 async def join_tables(request: Dict[str, Any]):
     """Join multiple tables and store the result or preview it"""

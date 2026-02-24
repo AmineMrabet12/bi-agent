@@ -13,9 +13,9 @@ import ReactFlow, {
   Position,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { GitBranch, Loader2, Save } from 'lucide-react';
+import { GitBranch, Loader2, Save, Sparkles } from 'lucide-react';
 import { Modal } from './Modal';
-import { joinTables } from '../services/api';
+import { saveModel } from '../services/api';
 import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
 
@@ -73,7 +73,7 @@ const nodeTypes = {
 };
 
 export const ModelingModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, updateStepStatus, setJoinedTable, currentStep, setCurrentStep, setErrorPopup } = useStore();
+  const { sessionId, tableNames, isMultiTable, updateStepStatus, currentStep, setCurrentStep, setErrorPopup, autoModelingStatus, modelingEdges, modelSchema } = useStore();
 
   // React Flow State
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
@@ -93,45 +93,26 @@ export const ModelingModal: React.FC = () => {
 
   const loadSchemasAndInitNodes = async () => {
     setLoadingSchemas(true);
+    // Start fresh
     setNodes([]);
-    setEdges([]);
+    // Do NOT clear edges if we have modelingEdges, but we should probably set them later
+    // or set immediately. The issue might be nodes not being ready when edges are set.
+    // ReactFlow handles edges to non-existent nodes by just not showing them usually.
 
     try {
       const initialNodes: Node[] = [];
 
-      // Fetch schema for each table
-      // Note: We need connection string info which isn't directly exposed in store 
-      // but assuming the backend can handle schema retrieval via stored session info or
-      // we mock it for now or rely on the user having just uploaded/connected.
-      // Ideally, the backend's 'get-table-schema' needs connection params.
-      // Since we don't have them easily here, valid flow is:
-      // 1. User connects -> Backend stores connection in session
-      // 2. We request schema by session_id + table_name (need to update backend API pattern)
-      // For now, we'll try to get schema via 'get-table-schema' if we have params, or 
-      // we might need a new endpoint 'get-session-table-schema'.
-
-      // WORKAROUND: For this demo without connection params, we'll assume the backend
-      // can fetch schema from loaded dataframes in session.
-      // We'll use a new helper function or modify existing one.
-      // Let's use `getDataMeta` which returns columns and types for loaded data.
-
+      // Import getDataMeta
       const { getDataMeta } = await import('../services/api');
 
       let xPos = 50;
       for (const tableName of tableNames) {
         try {
-          // Fetch metadata/schema from loaded data in session
-          // We need an endpoint that returns schema from session data
-          // Using DataSummary from 'get-data-summary' approach via 'analyze' logic or similar.
-          // Let's try getDataMeta which we see in api.ts
           const meta = await getDataMeta(sessionId!, tableName);
 
           if (meta && meta.columns) {
-            // Build schema object from columns and dtypes
             const schema: Record<string, string> = {};
             meta.columns.forEach((col: string) => {
-              // meta might not return exact types in all cases, assume string/unknown if not provided
-              // meta.dtypes is expected
               schema[col] = meta.dtypes ? meta.dtypes[col] : 'unknown';
             });
 
@@ -144,7 +125,7 @@ export const ModelingModal: React.FC = () => {
                 schema: schema
               },
             });
-            xPos += 300; // Spacing between nodes
+            xPos += 300;
           }
         } catch (err) {
           console.error(`Failed to load schema for ${tableName}`, err);
@@ -152,7 +133,16 @@ export const ModelingModal: React.FC = () => {
         }
       }
 
+      console.log('Initialized nodes:', initialNodes);
       setNodes(initialNodes);
+
+      // Now set edges from store if available
+      if (modelingEdges && modelingEdges.length > 0) {
+        console.log('Setting edges from store:', modelingEdges);
+        setEdges(modelingEdges);
+      } else {
+        setEdges([]);
+      }
 
     } catch (error) {
       console.error('Schema loading error', error);
@@ -183,8 +173,8 @@ export const ModelingModal: React.FC = () => {
             animated: true,
             style: { stroke: '#2563eb', strokeWidth: 2 },
             markerEnd: { type: MarkerType.ArrowClosed, color: '#2563eb' },
-            data: { joinType: 'inner' }, // Default join type
-            label: 'Inner Join',
+            data: { joinType: 'inner', cardinality: 'many_to_one' }, // Default join type and cardinality
+            label: 'N:1 (Inner)',
           },
           eds
         )
@@ -193,72 +183,96 @@ export const ModelingModal: React.FC = () => {
     [setEdges]
   );
 
-  // Handle edge click to change join type
+  // Custom Edge Label/Style based on Cardinality
+  // Only update labels/styles if edges change
+
+  // Handle edge click to change join type AND cardinality
   const onEdgeClick = (event: React.MouseEvent, edge: Edge) => {
     event.stopPropagation();
-    // Simple toggle for now: Inner -> Left -> Right -> Outer -> Inner
-    const types = ['inner', 'left', 'right', 'outer'];
-    const currentType = edge.data?.joinType || 'inner';
-    const nextType = types[(types.indexOf(currentType) + 1) % types.length];
+    // Rotate join types
+    const joinTypes = ['inner', 'left', 'right', 'outer', 'full'];
+    const currentJoinType = edge.data?.joinType || 'inner';
+    const nextJoinType = joinTypes[(joinTypes.indexOf(currentJoinType) + 1) % joinTypes.length];
+
+    // Rotate cardinalities (optional, maybe distinct click or modifier key?)
+    // For now, let's just cycle join types on click.
+    // Cardinality cycling: 1:1 -> 1:N -> N:1 -> N:N
+    const cardinalities = ['one_to_one', 'one_to_many', 'many_to_one', 'many_to_many'];
+    const currentCardinality = edge.data?.cardinality || 'many_to_one';
+    const nextCardinality = cardinalities[(cardinalities.indexOf(currentCardinality) + 1) % cardinalities.length];
 
     setEdges((eds) =>
       eds.map((e) => {
         if (e.id === edge.id) {
+          // Check if shift key was pressed to toggle cardinality instead
+          if (event.shiftKey) {
+            return {
+              ...e,
+              data: { ...e.data, cardinality: nextCardinality },
+              label: `${nextCardinality.replace(/_/g, ':')} (${currentJoinType})` // Update label
+            }
+          }
           return {
             ...e,
-            data: { ...e.data, joinType: nextType },
-            label: `${nextType.charAt(0).toUpperCase() + nextType.slice(1)} Join`,
+            data: { ...e.data, joinType: nextJoinType },
+            label: `${currentCardinality.replace(/_/g, ':')} (${nextJoinType})` // Update label
           };
         }
         return e;
       })
     );
-    toast.success(`Join type changed to: ${nextType.toUpperCase()}`);
+    toast(event.shiftKey ? `Cardinality: ${nextCardinality.replace(/_/g, ':')}` : `Join Type: ${nextJoinType}`, { icon: '🔄' });
   };
 
-  const handleExecute = async () => {
-    if (edges.length === 0) {
-      toast.error('Please connect tables to create joins');
+  const handleSaveModel = async () => {
+    if (edges.length === 0 && tableNames.length > 1) {
+      toast.error('Please define at least one relationship.');
       return;
     }
 
     setLoading(true);
     try {
-      // Convert edges to join config
-      const joinConfig = edges.map(edge => {
-        // IDs are table names, Handles are 'colName-source' or 'colName-target'
-        const leftTable = edge.source;
-        const rightTable = edge.target;
+      // Construct model config
+      const modelConfig = {
+        edges: edges.map(e => ({
+          source: e.source,
+          target: e.target,
+          sourceHandle: e.sourceHandle,
+          targetHandle: e.targetHandle,
+          joinType: e.data?.joinType || 'inner',
+          cardinality: e.data?.cardinality || 'many_to_one'
+        })),
+        roles: modelSchema || { fact_tables: [], dimension_tables: [], reasoning: '' }
+      };
 
-        // Extract column name from handle ID (remove '-source' or '-target')
-        const leftKey = edge.sourceHandle?.replace(/-source$|-target$/, '') || '';
-        const rightKey = edge.targetHandle?.replace(/-source$|-target$/, '') || '';
+      await saveModel(sessionId!, modelConfig);
 
-        return {
-          left_table: leftTable,
-          right_table: rightTable,
-          left_key: leftKey,
-          right_key: rightKey,
-          join_type: edge.data?.joinType || 'inner'
-        };
-      });
-
-      console.log('Executing joins:', joinConfig);
-      const result = await joinTables(sessionId!, joinConfig);
-
-      setJoinedTable(result);
-      updateStepStatus('modeling', 'completed', result);
-      toast.success('Data model created successfully!');
+      toast.success('Data Model Saved Successfully!');
+      updateStepStatus('modeling', 'completed');
       setCurrentStep(-1); // Close modal
-
     } catch (error: any) {
-      const msg = error.response?.data?.detail || 'Failed to create data model';
-      setErrorPopup(msg);
-      updateStepStatus('modeling', 'error');
+      console.error('Save model error:', error);
+      setErrorPopup(error.response?.data?.detail || 'Failed to save model');
     } finally {
       setLoading(false);
     }
   };
+
+  // Helper to color nodes based on role
+  useEffect(() => {
+    if (modelSchema && nodes.length > 0) {
+      setNodes(nds => nds.map(n => {
+        const isFact = modelSchema.fact_tables.includes(n.id);
+        const isDim = modelSchema.dimension_tables.includes(n.id);
+        // We can pass this data to TableNode to style it
+        return {
+          ...n,
+          data: { ...n.data, role: isFact ? 'fact' : isDim ? 'dimension' : 'unknown' },
+          style: isFact ? { border: '2px solid #8b5cf6' } : isDim ? { border: '2px solid #3b82f6' } : {}
+        };
+      }));
+    }
+  }, [modelSchema, JSON.stringify(nodes.map(n => n.id))]);
 
   const onClose = () => setCurrentStep(-1);
 
@@ -272,10 +286,15 @@ export const ModelingModal: React.FC = () => {
             <p>Please upload at least two tables to use the modeling tool.</p>
             <button onClick={onClose} className="mt-4 px-4 py-2 bg-gray-200 rounded hover:bg-gray-300">Close</button>
           </div>
-        ) : loadingSchemas ? (
-          <div className="flex-1 flex items-center justify-center">
-            <Loader2 className="w-10 h-10 animate-spin text-blue-600" />
-            <span className="ml-3 text-lg font-medium text-gray-700">Loading table schemas...</span>
+        ) : loadingSchemas || autoModelingStatus === 'analyzing' ? (
+          <div className="flex-1 flex flex-col items-center justify-center">
+            <Loader2 className="w-10 h-10 animate-spin text-blue-600 mb-4" />
+            <span className="text-lg font-medium text-gray-700">
+              {autoModelingStatus === 'analyzing' ? 'AI Agent is detecting relationships...' : 'Loading table schemas...'}
+            </span>
+            {autoModelingStatus === 'analyzing' && (
+              <span className="text-sm text-gray-500 mt-2">Analyzing column names and types to find joins</span>
+            )}
           </div>
         ) : (
           <>
@@ -284,32 +303,23 @@ export const ModelingModal: React.FC = () => {
                 <h3 className="font-semibold text-blue-900">Drag & Drop Relationship Builder</h3>
                 <p className="text-sm text-blue-700">
                   Drag from a column in one table to a matching column in another to create a relationship.
-                  Click on a connection line to change the join type.
+                  Click on a connection line to change the join type. Shift + Click to change cardinality.
                 </p>
               </div>
               <div className="flex gap-3">
                 <div className="text-xs text-gray-500 flex flex-col justify-center text-right mr-4">
+                  {autoModelingStatus === 'completed' && edges.length > 0 && (
+                    <span className="text-green-600 font-medium mb-1 flex items-center justify-end">
+                      <Sparkles className="w-3 h-3 mr-1" /> Auto-detected
+                    </span>
+                  )}
                   <span>Active Joins: <strong>{edges.length}</strong></span>
                   <span>Tables: <strong>{nodes.length}</strong></span>
                 </div>
-                <button
-                  onClick={onClose}
-                  className="px-4 py-2 text-gray-600 hover:bg-white/50 rounded-lg transition-colors relative z-50 pointer-events-auto"
-                >
-                  Cancel
-                </button>
-                <button
-                  onClick={handleExecute}
-                  disabled={loading || edges.length === 0}
-                  className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed shadow-sm flex items-center gap-2 relative z-50 pointer-events-auto transition-all"
-                >
-                  {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
-                  Execute & Create Model
-                </button>
               </div>
             </div>
 
-            <div className="flex-1 bg-slate-50 relative">
+            <div className="flex-1 bg-slate-50 relative h-full">
               <ReactFlow
                 nodes={nodes}
                 edges={edges}
@@ -324,6 +334,30 @@ export const ModelingModal: React.FC = () => {
                 <Background color="#cbd5e1" gap={20} size={1} />
                 <Controls />
               </ReactFlow>
+            </div>
+
+            <div className="flex justify-between items-center bg-slate-50 p-4 border-t border-slate-200">
+              <div className="text-sm text-slate-500">
+                {modelSchema?.reasoning && (
+                  <span className="flex items-center gap-2">
+                    <Sparkles className="w-4 h-4 text-purple-500" />
+                    <span className="italic">{modelSchema.reasoning}</span>
+                  </span>
+                )}
+                {!modelSchema && "Shift + Click an edge to toggle cardinality"}
+              </div>
+              <div className="flex gap-3">
+                <button onClick={onClose} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium">
+                  Cancel
+                </button>
+                <button
+                  onClick={handleSaveModel}
+                  disabled={loading}
+                  className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all flex items-center gap-2 text-sm font-medium disabled:opacity-50"
+                >
+                  {loading ? <Loader2 className="animate-spin w-4 h-4" /> : <><Save className="w-4 h-4" /> Save Data Model</>}
+                </button>
+              </div>
             </div>
           </>
         )}

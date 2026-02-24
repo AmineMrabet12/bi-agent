@@ -452,3 +452,78 @@ Respond in JSON format ONLY:
             return json.loads(result)
         except Exception as e:
             raise Exception(f"Error generating report sections: {str(e)}")
+
+    def generate_modeling_code(self, schemas: Dict[str, Dict[str, str]]) -> List[Dict[str, str]]:
+        """Generate proposed joins (edges) based on table schemas."""
+        
+        prompt = f"""Analyze the following database schemas and propose table relationships (joins).
+
+Schemas:
+{json.dumps(schemas, indent=2)}
+
+Task:
+Identify likely Foreign Key relationships between tables based on column names and common conventions (e.g., 'user_id' in 'orders' -> 'id' in 'users').
+
+Return a JSON list of relationship objects, where each object has:
+- `left_table`: Name of the first table
+- `right_table`: Name of the second table
+- `left_key`: Column in left_table
+- `right_key`: Column in right_table
+- `join_type`: Suggested join type ('inner', 'left', 'right', 'outer', 'full').
+- `cardinality`: Suggested cardinality ('one_to_one', 'one_to_many', 'many_to_one', 'many_to_many').
+- `confidence`: 'high', 'medium', 'low'
+
+Example Output:
+[
+  {{ "left_table": "orders", "right_table": "users", "left_key": "user_id", "right_key": "id", "join_type": "left", "cardinality": "many_to_one", "confidence": "high" }}
+]
+
+Only propose relationships that seem logical. If no obvious relationships exist, return an empty list.
+"""
+        
+        system_instruction = "You are a Database Architect. You infer relationships from schemas based on naming conventions. Return only valid JSON."
+
+        try:
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
+        except Exception as e:
+            print(f"Error generating modeling code: {str(e)}")
+            return []
+
+    def suggest_star_schema(self, schemas: Dict[str, Dict[str, str]], relationships: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Propose a Star Schema (Fact vs Dimension tables) based on schemas and relationships."""
+        
+        prompt = f"""Analyze the following database schemas and relationships to propose a Star Schema (or Snowflake Schema) design.
+
+Schemas:
+{json.dumps(schemas, indent=2)}
+
+Relationships:
+{json.dumps(relationships, indent=2)}
+
+Task:
+Classify each table as either a 'fact' table or a 'dimension' table.
+- Fact Tables: Usually contain quantitative data (metrics), transaction logs, or events. Often have foreign keys to multiple dimension tables.
+- Dimension Tables: Usually contain descriptive attributes (e.g., customers, products, time).
+
+Return a JSON object with:
+- `fact_tables`: List of fact table names.
+- `dimension_tables`: List of dimension table names.
+- `reasoning`: Brief explanation of the classification logic.
+
+Example Output:
+{{
+  "fact_tables": ["orders", "sales"],
+  "dimension_tables": ["users", "products", "dates"],
+  "reasoning": "Orders contains metrics and foreign keys to Users and Products..."
+}}
+"""
+        
+        system_instruction = "You are a Data Modeling Expert specializing in Data Warehousing. You identify Fact and Dimension tables."
+
+        try:
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
+        except Exception as e:
+            print(f"Error suggesting star schema: {str(e)}")
+            return {"fact_tables": [], "dimension_tables": [], "reasoning": "Failed to generate schema suggestion."}

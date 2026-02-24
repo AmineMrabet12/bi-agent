@@ -1,14 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import { WorkflowBox } from './WorkflowBox';
 import { useStore } from '../store/useStore';
-import { UploadModal } from './UploadModal';
-import { ModelingView } from './ModelingView';
+import { ModernUploadModal } from './ModernUploadModal';
+import { ModelingModal } from './ModelingModal';
 import { DataQualityModal } from './DataQualityModal';
 import { CleaningModal } from './CleaningModal';
 import { DashboardView } from './DashboardView';
 import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
-import { getDataMeta, getFullData } from '../services/api';
+import { getDataMeta, getFullData, autoModel } from '../services/api';
 import toast from 'react-hot-toast';
 import { ChevronDown, ChevronUp, Table2, Loader2, Database, Sparkles } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -25,10 +25,65 @@ export const Workflow: React.FC = () => {
 
   const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
 
+  const { autoModelingStatus, setAutoModelingStatus, setModelingEdges, updateStepStatus, setModelSchema } = useStore();
+
   useEffect(() => {
     setFullTableData(null);
     setCurrentPage(1);
   }, [selectedTable, setFullTableData]);
+
+  // Auto-modeling effect
+  useEffect(() => {
+    if (sessionId && isMultiTable && tableNames.length >= 2 && autoModelingStatus === 'idle') {
+      const runAutoModel = async () => {
+        setAutoModelingStatus('analyzing');
+        updateStepStatus('modeling', 'in_progress');
+
+        try {
+          const result = await autoModel(sessionId, tableNames);
+
+          if (result.joins && result.joins.length > 0) {
+            const newEdges = result.joins.map((join: any, i: number) => ({
+              id: `e-auto-${i}-${Date.now()}`,
+              source: join.left_table,
+              target: join.right_table,
+              sourceHandle: `${join.left_key}-source`,
+              targetHandle: `${join.right_key}-target`,
+              type: 'smoothstep',
+              animated: true,
+              style: { stroke: '#2563eb', strokeWidth: 2 },
+              markerEnd: { type: 'arrowclosed', color: '#2563eb' },
+              data: {
+                joinType: join.join_type || 'inner',
+                cardinality: join.cardinality || 'many_to_one'
+              },
+              label: `${(join.cardinality || 'many_to_one').replace(/_/g, ':')} (${join.join_type || 'inner'})`
+            }));
+            setModelingEdges(newEdges);
+
+            if (result.schema_suggestion) {
+              setModelSchema(result.schema_suggestion);
+              toast.success('AI Agent suggested a schema structure!', { icon: '🧠' });
+            }
+
+            toast.success(`AI Agent detected ${newEdges.length} relationships!`, { icon: '🤖' });
+            updateStepStatus('modeling', 'review');
+          } else {
+            // No joins found
+            toast('No obvious relationships detected.', { icon: 'ℹ️' });
+            updateStepStatus('modeling', 'pending');
+          }
+          setAutoModelingStatus('completed');
+        } catch (error) {
+          console.error('Auto-modeling error:', error);
+          setAutoModelingStatus('error');
+          updateStepStatus('modeling', 'pending');
+          toast.error('Auto-modeling failed. Please model manually.');
+        }
+      };
+      runAutoModel();
+    }
+  }, [sessionId, isMultiTable, tableNames, autoModelingStatus]);
 
   const handleLoadAllClick = async () => {
     console.log('handleLoadAllClick called', { sessionId, tableName });
@@ -105,7 +160,7 @@ export const Workflow: React.FC = () => {
 
   // Show modeling view when modeling box is clicked (step 1)
   if (currentStep === 1) {
-    return <ModelingView />;
+    return <ModelingModal />;
   }
 
   // Show dashboard view when dashboard box is clicked (step 4)
@@ -120,6 +175,11 @@ export const Workflow: React.FC = () => {
   // Show report view when report box is clicked (step 5)
   if (currentStep === 5) {
     return <ReportView />;
+  }
+
+  // Show upload modal when upload box is clicked (step 0)
+  if (currentStep === 0) {
+    return <ModernUploadModal />;
   }
 
   // If dashboard is completed but user is not on dashboard step, show workflow
@@ -365,7 +425,7 @@ export const Workflow: React.FC = () => {
         })()}
 
         {/* Modals */}
-        <UploadModal />
+        <ModernUploadModal />
         <DataQualityModal />
         <CleaningModal />
       </div>

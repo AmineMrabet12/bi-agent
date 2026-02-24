@@ -51,6 +51,12 @@ const statusConfig = {
     bgColor: 'bg-yellow-50 border-yellow-300',
     pulse: false,
   },
+  review: {
+    icon: Sparkles,
+    color: 'text-purple-600',
+    bgColor: 'bg-purple-50 border-purple-300',
+    pulse: true,
+  }
 };
 
 export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, isActive }) => {
@@ -115,6 +121,16 @@ export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, 
             className="absolute -bottom-2 sm:-bottom-3 bg-yellow-500 text-white px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold whitespace-nowrap"
           >
             ⏭ Skipped
+          </motion.div>
+        )}
+        {/* Review Badge */}
+        {step.status === 'review' && (
+          <motion.div
+            initial={{ scale: 0 }}
+            animate={{ scale: 1 }}
+            className="absolute -bottom-2 sm:-bottom-3 bg-purple-600 text-white px-2 py-0.5 sm:px-3 sm:py-1 rounded-full text-[10px] sm:text-xs font-semibold whitespace-nowrap"
+          >
+            Review
           </motion.div>
         )}
       </motion.div>
