@@ -144,7 +144,7 @@ export const ReportView: React.FC = () => {
       <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
         <div className="text-center">
           <h2 className="text-xl font-bold text-gray-800 mb-2">No dashboard yet</h2>
-          <button onClick={() => setCurrentStep(4)} className="text-blue-600 hover:underline">Go to Dashboard</button>
+          <button onClick={() => setCurrentStep(5)} className="text-blue-600 hover:underline">Go to Dashboard</button>
         </div>
       </div>
     );
@@ -167,7 +167,7 @@ export const ReportView: React.FC = () => {
       {/* Header / Actions - Hidden in Print */}
       <div className="max-w-5xl mx-auto mb-8 flex justify-between items-center print:hidden">
         <button
-          onClick={() => setCurrentStep(4)}
+          onClick={() => setCurrentStep(5)}
           className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
         >
           <ArrowLeft className="w-5 h-5" />

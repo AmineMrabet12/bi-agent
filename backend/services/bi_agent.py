@@ -527,3 +527,50 @@ Example Output:
         except Exception as e:
             print(f"Error suggesting star schema: {str(e)}")
             return {"fact_tables": [], "dimension_tables": [], "reasoning": "Failed to generate schema suggestion."}
+
+    def suggest_tcd(self, data_summary: Dict[str, Any], columns: List[str]) -> List[Dict[str, Any]]:
+        """Suggest Pivot Table (TCD) configurations based on data summary."""
+        
+        prompt = f"""Analyze the following data summary and columns to suggest 3-5 useful Pivot Table (Tableau Croisé Dynamique) configurations.
+
+Data Summary:
+{json.dumps(data_summary, indent=2)}
+
+Available Columns:
+{columns}
+
+Task:
+Suggest insightful pivot tables that an analyst would find useful.
+Return a JSON object with a 'suggestions' key containing a list of objects.
+Each object must have:
+- `name`: A descriptive name for the pivot table (e.g., "Total Sales by Region and Year").
+- `description`: Brief explanation of what it shows and why it's useful.
+- `rows`: List of column names to group by on the rows (categorical or date).
+- `columns`: List of column names to group by on the columns (optional, can be empty).
+- `values`: List of column names to aggregate.
+- `aggfunc`: The aggregation function to use ('sum', 'mean', 'count', 'min', 'max').
+
+Example Output:
+{{
+  "suggestions": [
+    {{
+      "name": "Average Revenue by Category",
+      "description": "Shows the average revenue generated for each product category.",
+      "rows": ["Category"],
+      "columns": [],
+      "values": ["Revenue"],
+      "aggfunc": "mean"
+    }}
+  ]
+}}
+"""
+        
+        system_instruction = "You are an expert Data Analyst specializing in creating insightful Pivot Tables."
+
+        try:
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text).get("suggestions", [])
+        except Exception as e:
+            print(f"Error suggesting TCDs: {str(e)}")
+            return []
+

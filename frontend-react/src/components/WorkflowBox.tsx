@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Circle, Loader2, AlertCircle, SkipForward, Database, GitBranch, Sparkles, BarChart3, FileText, Activity } from 'lucide-react';
+import { CheckCircle2, Circle, Loader2, AlertCircle, SkipForward, Database, GitBranch, Sparkles, BarChart3, FileText, Activity, TableProperties } from 'lucide-react';
 import { PipelineStep } from '../store/useStore';
 
 interface WorkflowBoxProps {
@@ -15,6 +15,7 @@ const icons = {
   upload: Database,
   data_quality: Activity,
   modeling: GitBranch,
+  tcd: TableProperties,
   cleaning: Sparkles,
   dashboard: BarChart3,
   report: FileText,

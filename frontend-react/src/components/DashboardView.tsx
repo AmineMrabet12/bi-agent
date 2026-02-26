@@ -418,7 +418,7 @@ export const DashboardView: React.FC = () => {
               Regenerate
             </button>
             <button
-              onClick={() => setCurrentStep(5)} // Go to Report
+              onClick={() => setCurrentStep(6)} // Go to Report
               className="bg-indigo-50 text-indigo-700 hover:bg-indigo-100 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
             >
               <FileText className="w-4 h-4" />

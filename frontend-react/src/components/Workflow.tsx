@@ -3,6 +3,7 @@ import { WorkflowBox } from './WorkflowBox';
 import { useStore } from '../store/useStore';
 import { ModernUploadModal } from './ModernUploadModal';
 import { ModelingModal } from './ModelingModal';
+import { TCDModal } from './TCDModal';
 import { DataQualityModal } from './DataQualityModal';
 import { CleaningModal } from './CleaningModal';
 import { DashboardView } from './DashboardView';
@@ -137,19 +138,19 @@ export const Workflow: React.FC = () => {
       return;
     }
 
-    // Don't allow clicking on skipped steps (they're informational only), except Data Quality (2) and Clean Data (3) — user can open them to run later
-    if (steps[index].status === 'skipped' && index !== 2 && index !== 3) {
+    // Don't allow clicking on skipped steps (they're informational only), except Data Quality (2), Clean Data (3) and TCD (4) — user can open them to run later
+    if (steps[index].status === 'skipped' && index !== 2 && index !== 3 && index !== 4) {
       toast(`${steps[index].name} was skipped (not needed for this workflow)`, { icon: 'ℹ️' });
       return;
     }
 
-    // Always allow clicking on the first step (upload)
-    // For other steps, allow if previous is completed/skipped or if it's the current step
-    // Exception: allow opening Dashboard (step 4) even when Cleaning (step 3) is pending — user can skip cleaning and generate dashboard from original data, then come back to clean and regenerate later
+    // Exception: allow opening TCD (step 4) even when Cleaning (step 3) is pending — user can skip cleaning and generate TCD from original data
+    // allow opening Dashboard (step 5) even when TCD/Cleaning are pending
     const prevStepDone = index === 0 ||
       steps[index - 1].status === 'completed' ||
       steps[index - 1].status === 'skipped' ||
-      (index === 4 && steps[3].status === 'pending');
+      (index === 4 && steps[3].status === 'pending') ||
+      (index === 5 && (steps[4].status === 'pending' || steps[3].status === 'pending'));
 
     if (prevStepDone || index === currentStep) {
       setCurrentStep(index);
@@ -163,8 +164,8 @@ export const Workflow: React.FC = () => {
     return <ModelingModal />;
   }
 
-  // Show dashboard view when dashboard box is clicked (step 4)
-  if (currentStep === 4) {
+  // Show dashboard view when dashboard box is clicked (step 5)
+  if (currentStep === 5) {
     return (
       <ErrorBoundary componentName="DashboardView">
         <DashboardView />
@@ -172,8 +173,8 @@ export const Workflow: React.FC = () => {
     );
   }
 
-  // Show report view when report box is clicked (step 5)
-  if (currentStep === 5) {
+  // Show report view when report box is clicked (step 6)
+  if (currentStep === 6) {
     return <ReportView />;
   }
 
@@ -379,7 +380,6 @@ export const Workflow: React.FC = () => {
         )}
 
         {/* Cleaned Data Summary - Show after cleaning */}
-        {/* Cleaned Data Summary - Show after cleaning */}
         {steps[3].status === 'completed' && (() => {
           const activeName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
           const hasCleanedData = isMultiTable && activeName && cleanedTablesData
@@ -426,6 +426,7 @@ export const Workflow: React.FC = () => {
 
         {/* Modals */}
         <ModernUploadModal />
+        <TCDModal />
         <DataQualityModal />
         <CleaningModal />
       </div>

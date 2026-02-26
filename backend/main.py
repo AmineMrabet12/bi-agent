@@ -832,6 +832,110 @@ async def save_model(request: Dict[str, Any]):
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"Failed to save model: {str(e)}")
 
+@app.post("/api/suggest-tcd")
+async def suggest_tcd(request: Dict[str, Any]):
+    """Suggest Pivot Tables (TCDs) based on data"""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        use_cleaned_data = request.get("use_cleaned_data", True)
+        
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+            
+        df, _ = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=use_cleaned_data)
+        
+        if df.empty:
+            raise HTTPException(status_code=400, detail="No data available")
+            
+        summary = data_processor.get_data_summary(df)
+        columns = list(df.columns)
+        
+        suggestions = bi_agent.suggest_tcd(summary, columns)
+        return {"suggestions": suggestions}
+    except Exception as e:
+        import traceback
+        print(f"Error suggesting TCD: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error suggesting TCD: {str(e)}")
+
+@app.post("/api/generate-tcd")
+async def generate_tcd(request: Dict[str, Any]):
+    """Generate Pivot Tables (TCDs) based on configs"""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        configs = request.get("configs", [])
+        use_cleaned_data = request.get("use_cleaned_data", True)
+        
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+            
+        df, _ = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=use_cleaned_data)
+        
+        if df.empty:
+            raise HTTPException(status_code=400, detail="No data available")
+        
+        results = []
+        for config in configs:
+            try:
+                rows = config.get("rows", [])
+                cols = config.get("columns", [])
+                values = config.get("values", [])
+                aggfunc = config.get("aggfunc", "sum")
+                name = config.get("name", "Generated TCD")
+                
+                if not rows and not cols:
+                    continue  # Needs at least one grouping dimension
+                if not values:
+                    # Give a dummy column to count
+                    values = [df.columns[0]]
+                    aggfunc = "count"
+                
+                # Perform pivot
+                pivot_df = pd.pivot_table(
+                    df, 
+                    values=values, 
+                    index=rows if rows else None, 
+                    columns=cols if cols else None, 
+                    aggfunc=aggfunc,
+                    fill_value=0
+                )
+                
+                # Flatten MultiIndex if necessary, keep it simple for frontend
+                if isinstance(pivot_df.index, pd.MultiIndex):
+                    pivot_df = pivot_df.reset_index()
+                else:
+                    if pivot_df.index.name or pivot_df.index.names[0]:
+                        pivot_df = pivot_df.reset_index()
+                
+                if isinstance(pivot_df.columns, pd.MultiIndex):
+                    pivot_df.columns = ['_'.join(map(str, col)).strip('_') for col in pivot_df.columns.values]
+                
+                # Convert to dict
+                result_data = pivot_df.head(100).to_dict(orient="records") # limit rows for UI preview
+                result_data = convert_numpy_types(result_data)
+                
+                results.append({
+                    "name": name,
+                    "columns": list(pivot_df.columns),
+                    "data": result_data,
+                    "config": config
+                })
+            except Exception as e:
+                print(f"Failed to generate one TCD ({config.get('name')}): {e}")
+                results.append({
+                    "name": config.get("name", "Generated TCD"),
+                    "error": str(e)
+                })
+        
+        return {"tcds": results}
+    except Exception as e:
+        import traceback
+        print(f"Error generating TCD: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error generating TCD: {str(e)}")
+
 @app.post("/api/join-tables")
 async def join_tables(request: Dict[str, Any]):
     """Join multiple tables and store the result or preview it"""

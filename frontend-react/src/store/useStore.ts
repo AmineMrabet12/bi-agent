@@ -32,6 +32,11 @@ export interface AppState {
   autoModelingStatus: 'idle' | 'analyzing' | 'completed' | 'error';
   setAutoModelingStatus: (status: 'idle' | 'analyzing' | 'completed' | 'error') => void;
 
+  tcdSuggestions: any[];
+  setTcdSuggestions: (suggestions: any[]) => void;
+  generatedTcds: any[];
+  setGeneratedTcds: (tcds: any[]) => void;
+
   dashboards: Record<string, any>; // Persist dashboards per table
   reports: Record<string, any>; // Persist reports per table
   dataQualityResults: Record<string, any>; // Persist data quality per table
@@ -66,6 +71,7 @@ const initialSteps: PipelineStep[] = [
   { id: 'modeling', name: 'Data Modeling', status: 'pending' },
   { id: 'data_quality', name: 'Data Quality', status: 'pending' },
   { id: 'cleaning', name: 'Data Cleaning', status: 'pending' },
+  { id: 'tcd', name: 'Pivot Tables', status: 'pending' },
   { id: 'dashboard', name: 'Dashboard', status: 'pending' },
   { id: 'report', name: 'Report', status: 'pending' },
 ];
@@ -96,7 +102,12 @@ export const useStore = create<AppState>((set) => ({
   dataQualityResults: {},
   autoModelingStatus: 'idle',
 
+  tcdSuggestions: [],
+  generatedTcds: [],
+
   setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
+  setTcdSuggestions: (suggestions) => set({ tcdSuggestions: suggestions }),
+  setGeneratedTcds: (tcds) => set({ generatedTcds: tcds }),
 
   setSessionId: (id) => set({ sessionId: id }),
 
@@ -206,5 +217,7 @@ export const useStore = create<AppState>((set) => ({
       reports: {},
       dataQualityResults: {},
       autoModelingStatus: 'idle',
+      tcdSuggestions: [],
+      generatedTcds: [],
     }),
 }));

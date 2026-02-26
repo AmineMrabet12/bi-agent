@@ -124,6 +124,26 @@ export const getFullData = async (sessionId: string, tableName?: string) => {
   return response.data;
 };
 
+// TCD (Pivot Tables) APIs
+export const suggestTcd = async (sessionId: string, tableName?: string, useCleanedData: boolean = true) => {
+  const response = await api.post('/api/suggest-tcd', {
+    session_id: sessionId,
+    table_name: tableName,
+    use_cleaned_data: useCleanedData,
+  });
+  return response.data;
+};
+
+export const generateTcd = async (sessionId: string, configs: any[], tableName?: string, useCleanedData: boolean = true) => {
+  const response = await api.post('/api/generate-tcd', {
+    session_id: sessionId,
+    table_name: tableName,
+    configs,
+    use_cleaned_data: useCleanedData,
+  });
+  return response.data;
+};
+
 // Dashboard APIs
 export const generateDashboard = async (sessionId: string, tableName?: string) => {
   const response = await api.post('/api/generate-dashboard', {
