@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { User, Session } from '@supabase/supabase-js';
 
 export interface PipelineStep {
   id: string;
@@ -58,6 +59,10 @@ export interface AppState {
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
   setReportCache: (report: any, dashboardKey: string, tableName?: string) => void;
   setDataQualityResult: (data: any, tableName?: string) => void;
+  user: User | null;
+  session: Session | null;
+  setUser: (user: User | null) => void;
+  setSession: (session: Session | null) => void;
   clearReportCache: () => void;
   setModelingNodes: (nodes: any[]) => void;
   setModelingEdges: (edges: any[]) => void;
@@ -101,6 +106,8 @@ export const useStore = create<AppState>((set) => ({
   reports: {},
   dataQualityResults: {},
   autoModelingStatus: 'idle',
+  user: null,
+  session: null,
 
   tcdSuggestions: [],
   generatedTcds: [],
@@ -108,6 +115,8 @@ export const useStore = create<AppState>((set) => ({
   setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
   setTcdSuggestions: (suggestions) => set({ tcdSuggestions: suggestions }),
   setGeneratedTcds: (tcds) => set({ generatedTcds: tcds }),
+  setUser: (user) => set({ user }),
+  setSession: (session) => set({ session }),
 
   setSessionId: (id) => set({ sessionId: id }),
 

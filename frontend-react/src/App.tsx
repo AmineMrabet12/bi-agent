@@ -2,8 +2,30 @@ import { Toaster } from 'react-hot-toast';
 import { Workflow } from './components/Workflow';
 import { ErrorPopup } from './components/ErrorPopup';
 import { Analytics } from "@vercel/analytics/react";
+import { useEffect } from 'react';
+import { supabase } from './lib/supabase';
+import { useStore } from './store/useStore';
+import { UserMenu } from './components/UserMenu';
 
 function App() {
+  const { setUser, setSession } = useStore();
+
+  useEffect(() => {
+    // Check active sessions and sets the user
+    supabase.auth.getSession().then(({ data: { session } }) => {
+      setSession(session);
+      setUser(session?.user ?? null);
+    });
+
+    // Listen for changes on auth state (logged in, signed out, etc.)
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      setSession(session);
+      setUser(session?.user ?? null);
+    });
+
+    return () => subscription.unsubscribe();
+  }, []);
+
   return (
     <>
       <Workflow />
@@ -33,6 +55,11 @@ function App() {
         }}
       />
       <Analytics />
+
+      {/* Absolute positioning to place it on top of every page layout */}
+      <div className="fixed top-6 right-6 z-50">
+        <UserMenu />
+      </div>
     </>
   );
 }
