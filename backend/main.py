@@ -1227,8 +1227,11 @@ async def debug_sessions():
 
 # Mount static files
 # Ensure the directory exists to avoid errors on startup if build artifacts aren't present yet
-if not os.path.exists("static"):
-    os.makedirs("static")
+try:
+    if not os.path.exists("static"):
+        os.makedirs("static")
+except OSError:
+    pass  # Read-only filesystem (e.g., Vercel)
     
 # Mount the assets folder explicitly to handle static assets
 # Check if static/assets exists first
