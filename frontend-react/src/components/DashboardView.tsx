@@ -133,7 +133,7 @@ export const DashboardView: React.FC = () => {
 
 
   const handleGenerateDashboard = async () => {
-    const targetTable = isMultiTable ? selectedTable : undefined;
+    const targetTable = isMultiTable ? (selectedTable || undefined) : undefined;
 
     // In multi-table, user must select a table first. 
     // Ideally selectedTable is already set by the effect above, but double check.
@@ -166,7 +166,7 @@ export const DashboardView: React.FC = () => {
     setLoadingMoreCharts(true);
     try {
       const existingTitles = currentDashboard.charts.map((c: any) => c.title || '');
-      const tableName = isMultiTable ? selectedTable : undefined;
+      const tableName = isMultiTable ? (selectedTable || undefined) : undefined;
       const res = await addDashboardCharts(sessionId, existingTitles, tableName);
 
       if (res.charts?.length) {
@@ -197,7 +197,7 @@ export const DashboardView: React.FC = () => {
       charts: updatedCharts
     };
 
-    const targetTable = isMultiTable ? selectedTable : undefined;
+    const targetTable = isMultiTable ? (selectedTable || undefined) : undefined;
     setDashboard(updatedDashboard, targetTable);
 
     toast.success('Chart deleted successfully');
@@ -214,7 +214,7 @@ export const DashboardView: React.FC = () => {
       charts: updatedCharts
     };
 
-    const targetTable = isMultiTable ? selectedTable : undefined;
+    const targetTable = isMultiTable ? (selectedTable || undefined) : undefined;
     setDashboard(updatedDashboard, targetTable);
     setShowActionModal(false);
   };
@@ -505,7 +505,7 @@ export const DashboardView: React.FC = () => {
             chartIndex={activeChartIndex}
             chartTitle={currentDashboard.charts?.[activeChartIndex]?.title || 'Chart'}
             sessionId={sessionId}
-            tableName={isMultiTable ? selectedTable : undefined}
+            tableName={isMultiTable ? (selectedTable || undefined) : undefined}
             onChartUpdated={handleChartUpdate}
           />
         )
