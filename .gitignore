@@ -50,3 +50,6 @@ uploads/
 .DS_Store
 Thumbs.db
 
+# Allow frontend lib directory which was ignored by the python lib/ rule
+!frontend-react/src/lib/
+!frontend-react/src/lib/*

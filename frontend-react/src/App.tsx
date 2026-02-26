@@ -13,7 +13,7 @@ function App() {
 
   useEffect(() => {
     // Check active sessions and sets the user
-    supabase.auth.getSession().then((response) => {
+    supabase.auth.getSession().then((response: any) => {
       const session = response.data.session;
       setSession(session);
       setUser(session?.user ?? null);
