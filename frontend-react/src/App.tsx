@@ -6,22 +6,26 @@ import { useEffect } from 'react';
 import { supabase } from './lib/supabase';
 import { useStore } from './store/useStore';
 import { UserMenu } from './components/UserMenu';
+import { Session, AuthChangeEvent } from '@supabase/supabase-js';
 
 function App() {
   const { setUser, setSession } = useStore();
 
   useEffect(() => {
     // Check active sessions and sets the user
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then((response) => {
+      const session = response.data.session;
       setSession(session);
       setUser(session?.user ?? null);
     });
 
     // Listen for changes on auth state (logged in, signed out, etc.)
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-    });
+    const { data: { subscription } } = supabase.auth.onAuthStateChange(
+      (_event: AuthChangeEvent, session: Session | null) => {
+        setSession(session);
+        setUser(session?.user ?? null);
+      }
+    );
 
     return () => subscription.unsubscribe();
   }, []);
