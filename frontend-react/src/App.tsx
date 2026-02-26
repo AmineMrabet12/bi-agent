@@ -1,6 +1,7 @@
 import { Toaster } from 'react-hot-toast';
 import { Workflow } from './components/Workflow';
 import { ErrorPopup } from './components/ErrorPopup';
+import { Analytics } from "@vercel/analytics/react";
 
 function App() {
   return (
@@ -31,6 +32,7 @@ function App() {
           },
         }}
       />
+      <Analytics />
     </>
   );
 }
