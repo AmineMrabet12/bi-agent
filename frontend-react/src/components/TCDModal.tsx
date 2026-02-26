@@ -57,8 +57,15 @@ export const TCDModal: React.FC = () => {
 
     // Load suggestions when modal opens if we don't have them yet or if we have none for this table
     useEffect(() => {
-        if (isOpen && sessionId && tcdSuggestions.length === 0 && !loadingSuggestions) {
-            loadSuggestions();
+        if (isOpen) {
+            // Auto-skip cleaning step if we're opening TCD without having cleaned data
+            if (!hasCleanedData && steps[3].status === 'pending') {
+                updateStepStatus('cleaning', 'skipped');
+            }
+
+            if (sessionId && tcdSuggestions.length === 0 && !loadingSuggestions) {
+                loadSuggestions();
+            }
         }
     }, [isOpen, sessionId]);
 

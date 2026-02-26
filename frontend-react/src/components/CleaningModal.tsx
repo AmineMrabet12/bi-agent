@@ -378,14 +378,14 @@ export const CleaningModal: React.FC = () => {
                       onClick={() => {
                         // Mark cleaning as completed (skipped) and proceed
                         updateStepStatus('cleaning', 'completed');
-                        toast.success('No cleaning needed. Proceeding to dashboard.');
+                        toast.success('No cleaning needed. Proceeding to Pivot Tables.');
                         setCurrentStep(-1);
                       }}
                       className="flex-1 bg-blue-600 text-white px-4 py-2 rounded-lg font-semibold hover:bg-blue-700 flex items-center justify-center gap-2 relative z-50"
                       style={{ pointerEvents: 'auto' }}
                     >
                       <CheckCircle2 className="w-5 h-5" />
-                      Proceed to Dashboard
+                      Proceed to Pivot Tables
                     </button>
                   );
                 }
