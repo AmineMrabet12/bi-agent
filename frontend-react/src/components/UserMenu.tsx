@@ -1,14 +1,16 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { LogOut, User as UserIcon, AlertTriangle, X } from 'lucide-react';
+import { LogOut, User as UserIcon, AlertTriangle, X, Save, FolderGit2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { supabase } from '../lib/supabase';
+import { SaveProjectModal } from './SaveProjectModal';
 import { AuthModal } from './AuthModal';
 import toast from 'react-hot-toast';
 
 export const UserMenu: React.FC = () => {
-    const { user, reset } = useStore();
+    const { user, reset, currentView, setCurrentView, currentStep } = useStore();
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+    const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
@@ -62,7 +64,37 @@ export const UserMenu: React.FC = () => {
     }
 
     return (
-        <div className="relative" ref={menuRef}>
+        <div className="flex items-center gap-3 relative" ref={menuRef}>
+            {user && (
+                <>
+                    {currentView === 'gallery' ? (
+                        <button
+                            onClick={() => setCurrentView('workflow')}
+                            className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center gap-2"
+                        >
+                            Back to Workspace
+                        </button>
+                    ) : currentStep === -1 ? (
+                        <>
+                            <button
+                                onClick={() => setIsSaveModalOpen(true)}
+                                className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-full font-medium shadow-sm transition-all flex items-center gap-2"
+                            >
+                                <Save className="w-4 h-4" />
+                                Save Project
+                            </button>
+                            <button
+                                onClick={() => setCurrentView('gallery')}
+                                className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center gap-2"
+                            >
+                                <FolderGit2 className="w-4 h-4 text-indigo-500" />
+                                Gallery
+                            </button>
+                        </>
+                    ) : null}
+                </>
+            )}
+
             <button
                 onClick={() => setIsMenuOpen(!isMenuOpen)}
                 className="flex items-center justify-center w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-semibold hover:from-purple-600 hover:to-indigo-700 shadow-md hover:shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
@@ -127,6 +159,8 @@ export const UserMenu: React.FC = () => {
                     </div>
                 </div>
             )}
+
+            <SaveProjectModal isOpen={isSaveModalOpen} onClose={() => setIsSaveModalOpen(false)} />
         </div>
     );
 };

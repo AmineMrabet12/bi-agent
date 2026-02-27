@@ -2,12 +2,11 @@ import React, { useEffect, useState } from 'react';
 import Plot from 'react-plotly.js';
 import {
   BarChart3, Loader2, ArrowLeft, RefreshCw, FileText, PlusCircle,
-  TrendingUp, Activity, PieChart as PieChartIcon, MoreVertical, Trash2, Edit, UploadCloud
+  TrendingUp, Activity, PieChart as PieChartIcon, MoreVertical, Trash2, Edit
 } from 'lucide-react';
 import { ChartActionModal } from './ChartActionModal';
 import { generateDashboard, addDashboardCharts } from '../services/api';
 import { useStore } from '../store/useStore';
-import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 const KPICard = ({ title, value, description }: { title: string, value: string | number, description?: string }) => (
@@ -97,10 +96,9 @@ const CommonContainer = ({
 );
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable, user } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
-  const [savingDashboard, setSavingDashboard] = useState(false);
 
   // Use a local state for the dashboard being viewed/edited
   const [currentDashboard, setCurrentDashboard] = useState<any>(null);
@@ -164,32 +162,6 @@ export const DashboardView: React.FC = () => {
       updateStepStatus('dashboard', 'error');
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleSaveDashboard = async () => {
-    if (!user) {
-      toast.error('Please sign in to save dashboards');
-      return;
-    }
-
-    if (!currentDashboard) return;
-
-    setSavingDashboard(true);
-    try {
-      const { error } = await supabase.from('dashboards').insert({
-        user_id: user.id,
-        dashboard_name: currentDashboard.name || 'Untitled Dashboard',
-        table_name: isMultiTable ? selectedTable : 'Single Table',
-        layout_data: currentDashboard
-      });
-
-      if (error) throw error;
-      toast.success('Dashboard saved to cloud!');
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to save Dashboard');
-    } finally {
-      setSavingDashboard(false);
     }
   };
 
@@ -456,16 +428,6 @@ export const DashboardView: React.FC = () => {
               <FileText className="w-4 h-4" />
               Report
             </button>
-            {user && currentDashboard && (
-              <button
-                onClick={handleSaveDashboard}
-                disabled={savingDashboard}
-                className="bg-blue-600 text-white hover:bg-blue-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-50 shadow-sm"
-              >
-                {savingDashboard ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
-                Save to Cloud
-              </button>
-            )}
           </div>
         </div>
 

@@ -6,11 +6,11 @@ import { useEffect } from 'react';
 import { supabase } from './lib/supabase';
 import { useStore } from './store/useStore';
 import { UserMenu } from './components/UserMenu';
-import { Sidebar } from './components/Sidebar';
+import { GalleryView } from './components/GalleryView';
 import { Session, AuthChangeEvent } from '@supabase/supabase-js';
 
 function App() {
-  const { setUser, setSession } = useStore();
+  const { setUser, setSession, currentView } = useStore();
 
   useEffect(() => {
     // Check active sessions and sets the user
@@ -33,9 +33,8 @@ function App() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-gray-50">
-      <Sidebar />
       <div className="flex-1 overflow-auto relative">
-        <Workflow />
+        {currentView === 'gallery' ? <GalleryView /> : <Workflow />}
         <ErrorPopup />
         <Toaster
           position="bottom-right"
@@ -70,7 +69,7 @@ function App() {
         <Analytics />
 
         {/* Absolute positioning to place it on top of every page layout */}
-        <div className="fixed top-6 right-6 z-50">
+        <div className="fixed top-6 right-6 z-40">
           <UserMenu />
         </div>
       </div>

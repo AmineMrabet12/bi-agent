@@ -69,6 +69,14 @@ export interface AppState {
   setModelSchema: (schema: { fact_tables: string[], dimension_tables: string[], reasoning: string } | null) => void;
   setErrorPopup: (message: string | null) => void;
   reset: () => void;
+
+  // --- Project Gallery Additions ---
+  currentView: 'workflow' | 'gallery';
+  setCurrentView: (view: 'workflow' | 'gallery') => void;
+  currentProjectId: string | null;
+  setCurrentProjectId: (id: string | null) => void;
+  serializeState: () => Record<string, any>;
+  restoreState: (savedState: Record<string, any>, projectId?: string) => void;
 }
 
 const initialSteps: PipelineStep[] = [
@@ -81,7 +89,7 @@ const initialSteps: PipelineStep[] = [
   { id: 'report', name: 'Report', status: 'pending' },
 ];
 
-export const useStore = create<AppState>((set) => ({
+export const useStore = create<AppState>((set, get) => ({
   sessionId: null,
   steps: initialSteps,
   currentStep: -1, // Start with no modal open
@@ -111,6 +119,50 @@ export const useStore = create<AppState>((set) => ({
 
   tcdSuggestions: [],
   generatedTcds: [],
+
+  currentView: 'workflow',
+  currentProjectId: null,
+
+  setCurrentView: (view) => set({ currentView: view }),
+  setCurrentProjectId: (id) => set({ currentProjectId: id }),
+
+  serializeState: () => {
+    const state = get();
+    // Return all metadata, arrays, UI states, and config objects
+    // Explicitly EXCLUDE huge raw data blocks to save space.
+    return {
+      steps: state.steps,
+      currentStep: state.currentStep,
+      isMultiTable: state.isMultiTable,
+      tableNames: state.tableNames,
+      selectedTable: state.selectedTable,
+      modelingNodes: state.modelingNodes,
+      modelingEdges: state.modelingEdges,
+      modelSchema: state.modelSchema,
+      dashboards: state.dashboards,
+      reports: state.reports,
+      dataQualityResults: state.dataQualityResults,
+      autoModelingStatus: state.autoModelingStatus,
+      tcdSuggestions: state.tcdSuggestions,
+      generatedTcds: state.generatedTcds,
+      currentProjectId: state.currentProjectId,
+    };
+  },
+
+  restoreState: (savedState, projectId) =>
+    set((state) => ({
+      ...state,
+      ...savedState, // Inject saved configurations
+      currentView: 'workflow', // Jump to workspace
+      currentProjectId: projectId || null, // Set project ID from argument
+      // Clear data arrays during a load, so it prompts user to 'load data' when necessary
+      dataSummary: null,
+      sampleData: null,
+      fullTableData: null,
+      tablesData: null,
+      cleanedTablesData: null,
+      cleanedDataSummary: null
+    })),
 
   setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
   setTcdSuggestions: (suggestions) => set({ tcdSuggestions: suggestions }),
@@ -228,5 +280,7 @@ export const useStore = create<AppState>((set) => ({
       autoModelingStatus: 'idle',
       tcdSuggestions: [],
       generatedTcds: [],
+      currentView: 'workflow',
+      currentProjectId: null,
     }),
 }));

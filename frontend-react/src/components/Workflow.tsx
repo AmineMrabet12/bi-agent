@@ -159,11 +159,6 @@ export const Workflow: React.FC = () => {
     }
   };
 
-  // Show modeling view when modeling box is clicked (step 1)
-  if (currentStep === 1) {
-    return <ModelingModal />;
-  }
-
   // Show dashboard view when dashboard box is clicked (step 5)
   if (currentStep === 5) {
     return (
@@ -176,11 +171,6 @@ export const Workflow: React.FC = () => {
   // Show report view when report box is clicked (step 6)
   if (currentStep === 6) {
     return <ReportView />;
-  }
-
-  // Show upload modal when upload box is clicked (step 0)
-  if (currentStep === 0) {
-    return <ModernUploadModal />;
   }
 
   // If dashboard is completed but user is not on dashboard step, show workflow
@@ -426,6 +416,7 @@ export const Workflow: React.FC = () => {
 
         {/* Modals */}
         <ModernUploadModal />
+        <ModelingModal />
         <TCDModal />
         <DataQualityModal />
         <CleaningModal />
