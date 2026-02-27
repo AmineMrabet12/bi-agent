@@ -73,6 +73,7 @@ export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, 
       className="relative w-full flex justify-center"
     >
       <motion.div
+        data-tour={`box-${step.id}`}
         whileHover={{ scale: 1.05 }}
         whileTap={{ scale: 0.95 }}
         onClick={onClick}

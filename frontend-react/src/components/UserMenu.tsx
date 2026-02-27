@@ -1,16 +1,20 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { LogOut, User as UserIcon, AlertTriangle, X, Save, FolderGit2 } from 'lucide-react';
+import { LogOut, User as UserIcon, AlertTriangle, X, Save, FolderGit2, Crown } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { supabase } from '../lib/supabase';
 import { SaveProjectModal } from './SaveProjectModal';
 import { AuthModal } from './AuthModal';
+import { AuthPromptModal } from './AuthPromptModal';
+import { PlansModal } from './PlansModal';
 import toast from 'react-hot-toast';
 
 export const UserMenu: React.FC = () => {
     const { user, reset, currentView, setCurrentView, currentStep } = useStore();
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+    const [isAuthPromptModalOpen, setIsAuthPromptModalOpen] = useState(false);
     const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
+    const [isPlansModalOpen, setIsPlansModalOpen] = useState(false);
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
@@ -48,67 +52,74 @@ export const UserMenu: React.FC = () => {
         }
     };
 
-    if (!user) {
-        return (
-            <>
+    const handleAuthGatedAction = (action: () => void) => {
+        if (!user) {
+            setIsAuthPromptModalOpen(true);
+        } else {
+            action();
+        }
+    };
+    return (
+        <div data-tour="user-menu" className="flex items-center gap-3 relative" ref={menuRef}>
+            {currentView === 'gallery' ? (
+                <button
+                    onClick={() => handleAuthGatedAction(() => setCurrentView('workflow'))}
+                    className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center gap-2"
+                >
+                    Back to Workspace
+                </button>
+            ) : currentStep === -1 ? (
+                <>
+                    <button
+                        onClick={() => handleAuthGatedAction(() => setIsSaveModalOpen(true))}
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-full font-medium shadow-sm transition-all flex items-center gap-2"
+                    >
+                        <Save className="w-4 h-4" />
+                        Save Project
+                    </button>
+                    <button
+                        onClick={() => handleAuthGatedAction(() => setCurrentView('gallery'))}
+                        className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center gap-2"
+                    >
+                        <FolderGit2 className="w-4 h-4 text-indigo-500" />
+                        Gallery
+                    </button>
+                </>
+            ) : null}
+
+            {user ? (
+                <button
+                    onClick={() => setIsMenuOpen(!isMenuOpen)}
+                    className="flex items-center justify-center w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-semibold hover:from-purple-600 hover:to-indigo-700 shadow-md hover:shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
+                >
+                    {getInitials()}
+                </button>
+            ) : (
                 <button
                     onClick={() => setIsAuthModalOpen(true)}
-                    className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-600 bg-blue-50 rounded-lg hover:bg-blue-100 transition-colors"
+                    className="flex items-center justify-center w-10 h-10 rounded-full bg-indigo-50 text-indigo-600 font-semibold hover:bg-indigo-100 transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500"
                 >
-                    <UserIcon className="w-4 h-4" />
-                    Sign In
+                    <UserIcon className="w-5 h-5" />
                 </button>
-                <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
-            </>
-        );
-    }
-
-    return (
-        <div className="flex items-center gap-3 relative" ref={menuRef}>
-            {user && (
-                <>
-                    {currentView === 'gallery' ? (
-                        <button
-                            onClick={() => setCurrentView('workflow')}
-                            className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center gap-2"
-                        >
-                            Back to Workspace
-                        </button>
-                    ) : currentStep === -1 ? (
-                        <>
-                            <button
-                                onClick={() => setIsSaveModalOpen(true)}
-                                className="bg-indigo-600 hover:bg-indigo-700 text-white px-4 py-2 rounded-full font-medium shadow-sm transition-all flex items-center gap-2"
-                            >
-                                <Save className="w-4 h-4" />
-                                Save Project
-                            </button>
-                            <button
-                                onClick={() => setCurrentView('gallery')}
-                                className="bg-white hover:bg-gray-50 text-gray-700 px-4 py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center gap-2"
-                            >
-                                <FolderGit2 className="w-4 h-4 text-indigo-500" />
-                                Gallery
-                            </button>
-                        </>
-                    ) : null}
-                </>
             )}
 
-            <button
-                onClick={() => setIsMenuOpen(!isMenuOpen)}
-                className="flex items-center justify-center w-10 h-10 rounded-full bg-gradient-to-br from-purple-500 to-indigo-600 text-white font-semibold hover:from-purple-600 hover:to-indigo-700 shadow-md hover:shadow-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-purple-500"
-            >
-                {getInitials()}
-            </button>
-
-            {isMenuOpen && (
-                <div className="absolute right-0 mt-2 w-48 bg-white rounded-lg shadow-lg py-1 z-50 border border-gray-100 animate-in fade-in zoom-in-95 duration-100">
+            {isMenuOpen && user && (
+                <div className="absolute top-full right-0 mt-2 w-48 bg-white rounded-lg shadow-lg py-1 z-50 border border-gray-100 animate-in fade-in zoom-in-95 duration-100">
                     <div className="px-4 py-3 border-b border-gray-100">
                         <p className="text-sm font-medium text-gray-900 truncate">
                             {user.email}
                         </p>
                     </div>
+                    <button
+                        onClick={() => {
+                            setIsMenuOpen(false);
+                            setIsPlansModalOpen(true);
+                        }}
+                        className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 hover:text-indigo-600 transition-colors flex items-center gap-2"
+                    >
+                        <Crown className="w-4 h-4 text-indigo-500" />
+                        Upgrade Plan
+                    </button>
                     <button
                         onClick={handleSignOutClick}
                         className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-red-50 hover:text-red-700 transition-colors flex items-center gap-2"
@@ -161,6 +172,16 @@ export const UserMenu: React.FC = () => {
             )}
 
             <SaveProjectModal isOpen={isSaveModalOpen} onClose={() => setIsSaveModalOpen(false)} />
+            <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
+            <PlansModal isOpen={isPlansModalOpen} onClose={() => setIsPlansModalOpen(false)} />
+            <AuthPromptModal
+                isOpen={isAuthPromptModalOpen}
+                onClose={() => setIsAuthPromptModalOpen(false)}
+                onContinueToAuth={() => {
+                    setIsAuthPromptModalOpen(false);
+                    setIsAuthModalOpen(true);
+                }}
+            />
         </div>
     );
 };

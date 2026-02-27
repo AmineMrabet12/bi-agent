@@ -146,6 +146,7 @@ export const useStore = create<AppState>((set, get) => ({
       tcdSuggestions: state.tcdSuggestions,
       generatedTcds: state.generatedTcds,
       currentProjectId: state.currentProjectId,
+      dataSummary: state.dataSummary,
     };
   },
 
@@ -156,7 +157,6 @@ export const useStore = create<AppState>((set, get) => ({
       currentView: 'workflow', // Jump to workspace
       currentProjectId: projectId || null, // Set project ID from argument
       // Clear data arrays during a load, so it prompts user to 'load data' when necessary
-      dataSummary: null,
       sampleData: null,
       fullTableData: null,
       tablesData: null,

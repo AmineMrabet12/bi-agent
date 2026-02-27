@@ -14,6 +14,7 @@ const COUNTRY_CODES = [
     { code: '+44', label: '🇬🇧 UK' },
     { code: '+49', label: '🇩🇪 DE' },
     { code: '+91', label: '🇮🇳 IN' },
+    { code: '+216', label: '🇹🇳 TN' },
 ];
 
 const LANGUAGES = [

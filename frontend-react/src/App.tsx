@@ -7,6 +7,7 @@ import { supabase } from './lib/supabase';
 import { useStore } from './store/useStore';
 import { UserMenu } from './components/UserMenu';
 import { GalleryView } from './components/GalleryView';
+import { GuidedTour } from './components/GuidedTour';
 import { Session, AuthChangeEvent } from '@supabase/supabase-js';
 
 function App() {
@@ -36,6 +37,7 @@ function App() {
       <div className="flex-1 overflow-auto relative">
         {currentView === 'gallery' ? <GalleryView /> : <Workflow />}
         <ErrorPopup />
+        <GuidedTour />
         <Toaster
           position="bottom-right"
           toastOptions={{
