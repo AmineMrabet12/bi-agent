@@ -2,12 +2,13 @@ import React, { useState } from 'react';
 import { Upload, Database, FileText, Loader2, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Modal } from './Modal';
-import { uploadFile, testSqlConnection, listDatabases, listTables, uploadSqlTables } from '../services/api';
+import { uploadFile, testSqlConnection, listDatabases, listTables, uploadSqlTables, applyCleaning } from '../services/api';
 import { useStore } from '../store/useStore';
+import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 export const ModernUploadModal: React.FC = () => {
-    const { currentStep, setSessionId, updateStepStatus, setMultiTable, setCurrentStep, setErrorPopup, setSampleData } = useStore();
+    const { currentStep, setSessionId, updateStepStatus, setMultiTable, setCurrentStep, setErrorPopup, setSampleData, user } = useStore();
     const isOpen = currentStep === 0;
 
     const [uploadType, setUploadType] = useState<'file' | 'sql'>('file');
@@ -84,6 +85,30 @@ export const ModernUploadModal: React.FC = () => {
             } else {
                 updateStepStatus('modeling', 'skipped');
             }
+
+            // --- Auto-Appy Cloud Cleaning Rules ---
+            if (user && !result.is_multi_table) { // Simplifies application, auto-clean is just for single files for now
+                try {
+                    const { data: configData } = await supabase
+                        .from('cleaning_configs')
+                        .select('cleaning_steps')
+                        .eq('user_id', user.id)
+                        .eq('file_name', file.name)
+                        .single();
+
+                    if (configData && configData.cleaning_steps) {
+                        toast.success("Found cloud cleaning configuration. Applying...");
+                        const cleanResult = await applyCleaning(result.session_id, configData.cleaning_steps);
+
+                        useStore.getState().setCleanedDataSummary(cleanResult.summary);
+                        updateStepStatus('cleaning', 'completed', cleanResult);
+                        toast.success("Auto-cleared data based on your saved rules!");
+                    }
+                } catch (e) {
+                    console.error("Auto-clean search failed:", e);
+                }
+            }
+            // --- End Auto-Appy Cloud Cleaning Rules ---
 
             toast.success('Upload complete!');
             setTimeout(() => setCurrentStep(-1), 500); // Slight delay for animation

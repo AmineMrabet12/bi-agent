@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import Plot from 'react-plotly.js';
 import {
   BarChart3, Loader2, ArrowLeft, RefreshCw, FileText, PlusCircle,
-  TrendingUp, Activity, PieChart as PieChartIcon, MoreVertical, Trash2, Edit
+  TrendingUp, Activity, PieChart as PieChartIcon, MoreVertical, Trash2, Edit, UploadCloud
 } from 'lucide-react';
 import { ChartActionModal } from './ChartActionModal';
 import { generateDashboard, addDashboardCharts } from '../services/api';
 import { useStore } from '../store/useStore';
+import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 const KPICard = ({ title, value, description }: { title: string, value: string | number, description?: string }) => (
@@ -96,9 +97,10 @@ const CommonContainer = ({
 );
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable, user } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
+  const [savingDashboard, setSavingDashboard] = useState(false);
 
   // Use a local state for the dashboard being viewed/edited
   const [currentDashboard, setCurrentDashboard] = useState<any>(null);
@@ -108,17 +110,21 @@ export const DashboardView: React.FC = () => {
     // Determine which dashboard to show
     if (isMultiTable && selectedTable && dashboards[selectedTable]) {
       setCurrentDashboard(dashboards[selectedTable]);
-    } else if (!isMultiTable && dashboards && dashboards['default']) {
-      // Single table mode -> default dashboard
-      setCurrentDashboard(dashboards['default']);
-    } else if (!isMultiTable && dashboards && Object.keys(dashboards).length > 0 && !currentDashboard) {
-      // Fallback for single table if 'default' key isn't explicitly used but there's something
-      setCurrentDashboard(Object.values(dashboards)[0]);
+    } else if (!isMultiTable) {
+      if (dashboards['default']) {
+        // Single table mode -> default dashboard
+        setCurrentDashboard(dashboards['default']);
+      } else if (Object.keys(dashboards).length > 0) {
+        // Fallback for single table if 'default' key isn't explicitly used
+        setCurrentDashboard(Object.values(dashboards)[0]);
+      } else {
+        setCurrentDashboard(null);
+      }
     } else {
       // No dashboard found for current selection
       setCurrentDashboard(null);
     }
-  }, [selectedTable, dashboards, isMultiTable, currentDashboard]);
+  }, [selectedTable, dashboards, isMultiTable]);
 
   // Ensure a table is selected in multi-table mode
   useEffect(() => {
@@ -158,6 +164,32 @@ export const DashboardView: React.FC = () => {
       updateStepStatus('dashboard', 'error');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleSaveDashboard = async () => {
+    if (!user) {
+      toast.error('Please sign in to save dashboards');
+      return;
+    }
+
+    if (!currentDashboard) return;
+
+    setSavingDashboard(true);
+    try {
+      const { error } = await supabase.from('dashboards').insert({
+        user_id: user.id,
+        dashboard_name: currentDashboard.name || 'Untitled Dashboard',
+        table_name: isMultiTable ? selectedTable : 'Single Table',
+        layout_data: currentDashboard
+      });
+
+      if (error) throw error;
+      toast.success('Dashboard saved to cloud!');
+    } catch (error: any) {
+      toast.error(error.message || 'Failed to save Dashboard');
+    } finally {
+      setSavingDashboard(false);
     }
   };
 
@@ -424,6 +456,16 @@ export const DashboardView: React.FC = () => {
               <FileText className="w-4 h-4" />
               Report
             </button>
+            {user && currentDashboard && (
+              <button
+                onClick={handleSaveDashboard}
+                disabled={savingDashboard}
+                className="bg-blue-600 text-white hover:bg-blue-700 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2 disabled:opacity-50 shadow-sm"
+              >
+                {savingDashboard ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
+                Save to Cloud
+              </button>
+            )}
           </div>
         </div>
 

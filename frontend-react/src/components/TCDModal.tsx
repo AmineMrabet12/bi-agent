@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import { Modal } from './Modal';
-import { TableProperties, Loader2, SkipForward, CheckSquare, Square, Play } from 'lucide-react';
+import { TableProperties, Loader2, SkipForward, CheckSquare, Square, Play, UploadCloud } from 'lucide-react';
 import { suggestTcd, generateTcd } from '../services/api';
 import { useStore } from '../store/useStore';
+import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 export const TCDModal: React.FC = () => {
@@ -20,11 +21,13 @@ export const TCDModal: React.FC = () => {
         generatedTcds,
         setGeneratedTcds,
         steps,
-        cleanedTablesData
+        cleanedTablesData,
+        user
     } = useStore();
 
     const [loadingSuggestions, setLoadingSuggestions] = useState(false);
     const [loadingGeneration, setLoadingGeneration] = useState(false);
+    const [savingTcd, setSavingTcd] = useState<number | null>(null);
     const [selectedIndices, setSelectedIndices] = useState<Set<number>>(new Set());
 
     const isOpen = currentStep === 4;
@@ -108,6 +111,30 @@ export const TCDModal: React.FC = () => {
         toast.success('Pivot Tables step skipped.');
     };
 
+    const handleSaveTCD = async (tcd: any, index: number) => {
+        if (!user) {
+            toast.error("Please sign in to save TCDs");
+            return;
+        }
+
+        setSavingTcd(index);
+        try {
+            const { error } = await supabase.from('tcds').insert({
+                user_id: user.id,
+                tcd_name: tcd.name || 'Untitled Pivot Table',
+                table_name: tableName || 'Unknown Table',
+                config_data: tcd
+            });
+
+            if (error) throw error;
+            toast.success("Pivot table saved to cloud!");
+        } catch (error: any) {
+            toast.error(error.message || "Failed to save TCD");
+        } finally {
+            setSavingTcd(null);
+        }
+    };
+
     const renderTable = (tcd: any, index: number) => {
         if (tcd.error) {
             return (
@@ -122,10 +149,22 @@ export const TCDModal: React.FC = () => {
         const rows = tcd.data || [];
 
         return (
-            <div key={index} className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-6 shadow-sm">
+            <div key={index} className="bg-white rounded-xl border border-gray-200 overflow-hidden mb-6 shadow-sm group">
                 <div className="bg-gray-50 px-4 py-3 border-b border-gray-200 flex justify-between items-center">
-                    <h4 className="font-semibold text-gray-800">{tcd.name}</h4>
-                    <span className="text-xs text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{rows.length} rows</span>
+                    <div className="flex items-center gap-3">
+                        <h4 className="font-semibold text-gray-800">{tcd.name}</h4>
+                        <span className="text-xs text-gray-500 bg-gray-200 px-2 py-1 rounded-full">{rows.length} rows</span>
+                    </div>
+                    {user && (
+                        <button
+                            onClick={() => handleSaveTCD(tcd, index)}
+                            disabled={savingTcd === index}
+                            className="flex items-center gap-1.5 px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg hover:bg-blue-100 transition-colors text-sm font-medium border border-blue-200 disabled:opacity-50"
+                        >
+                            {savingTcd === index ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
+                            Save to Cloud
+                        </button>
+                    )}
                 </div>
                 <div className="overflow-x-auto p-0 max-h-80 overflow-y-auto">
                     <table className="w-full text-sm text-left">

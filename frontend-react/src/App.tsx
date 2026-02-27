@@ -6,6 +6,7 @@ import { useEffect } from 'react';
 import { supabase } from './lib/supabase';
 import { useStore } from './store/useStore';
 import { UserMenu } from './components/UserMenu';
+import { Sidebar } from './components/Sidebar';
 import { Session, AuthChangeEvent } from '@supabase/supabase-js';
 
 function App() {
@@ -31,40 +32,49 @@ function App() {
   }, []);
 
   return (
-    <>
-      <Workflow />
-      <ErrorPopup />
-      <Toaster
-        position="top-right"
-        toastOptions={{
-          duration: 4000,
-          style: {
-            background: '#363636',
-            color: '#fff',
-          },
-          success: {
-            duration: 3000,
-            iconTheme: {
-              primary: '#10b981',
-              secondary: '#fff',
-            },
-          },
-          error: {
+    <div className="flex h-screen overflow-hidden bg-gray-50">
+      <Sidebar />
+      <div className="flex-1 overflow-auto relative">
+        <Workflow />
+        <ErrorPopup />
+        <Toaster
+          position="bottom-right"
+          toastOptions={{
             duration: 4000,
-            iconTheme: {
-              primary: '#ef4444',
-              secondary: '#fff',
+            style: {
+              background: '#1e293b',
+              color: '#f8fafc',
+              padding: '16px 20px',
+              borderRadius: '12px',
+              fontSize: '16px',
+              fontWeight: '500',
+              boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.3), 0 4px 6px -2px rgba(0, 0, 0, 0.2)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
             },
-          },
-        }}
-      />
-      <Analytics />
+            success: {
+              duration: 3000,
+              iconTheme: {
+                primary: '#10b981',
+                secondary: '#fff',
+              },
+            },
+            error: {
+              duration: 4000,
+              iconTheme: {
+                primary: '#ef4444',
+                secondary: '#fff',
+              },
+            },
+          }}
+        />
+        <Analytics />
 
-      {/* Absolute positioning to place it on top of every page layout */}
-      <div className="fixed top-6 right-6 z-50">
-        <UserMenu />
+        {/* Absolute positioning to place it on top of every page layout */}
+        <div className="fixed top-6 right-6 z-50">
+          <UserMenu />
+        </div>
       </div>
-    </>
+    </div>
   );
 }
 

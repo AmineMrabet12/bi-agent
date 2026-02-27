@@ -3,10 +3,11 @@ import { Sparkles, Loader2, CheckCircle2 } from 'lucide-react';
 import { Modal } from './Modal';
 import { analyzeData, applyCleaning } from '../services/api';
 import { useStore } from '../store/useStore';
+import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 export const CleaningModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, updateStepStatus, currentStep, setCurrentStep, cleanedDataSummary, cleanedTablesData, setErrorPopup } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, updateStepStatus, currentStep, setCurrentStep, cleanedDataSummary, cleanedTablesData, setErrorPopup, user } = useStore();
   const [loading, setLoading] = useState(false);
   const [analysis, setAnalysis] = useState<any>(null);
   const [selectedOperations, setSelectedOperations] = useState<string[]>([]);
@@ -119,10 +120,25 @@ export const CleaningModal: React.FC = () => {
       updateStepStatus('cleaning', 'completed', result);
       toast.success('Data cleaning applied successfully!');
 
-      // Clear existing dashboard to force regeneration with cleaned data
+      // 1. Silent Save to Supabase Cloud if user is authenticated
+      if (user && tableName) {
+        try {
+          // We use UPSERT to overwrite any existing config for this file
+          await supabase.from('cleaning_configs').upsert({
+            user_id: user.id,
+            file_name: tableName,
+            cleaning_steps: operations
+          }, { onConflict: 'user_id, file_name' });
+          console.log("Cleaning configuration securely synced to cloud.");
+        } catch (e) {
+          console.error("Failed to sync cleaning configuration to Supabase", e);
+        }
+      }
+
+      // 2. Clear existing dashboard to force regeneration with cleaned data
       useStore.getState().setDashboard(null, tableName);
 
-      // Reset analysis to allow re-analysis of cleaned data
+      // 3. Reset analysis to allow re-analysis of cleaned data
       setAnalysis(null);
       setSelectedOperations([]);
       setUseCleanedData(true); // Set to analyze cleaned data next time
