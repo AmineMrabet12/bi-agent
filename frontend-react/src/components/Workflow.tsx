@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { WorkflowBox } from './WorkflowBox';
 import { useStore } from '../store/useStore';
 import { ModernUploadModal } from './ModernUploadModal';
@@ -11,7 +11,7 @@ import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
 import { getDataMeta, getFullData, autoModel } from '../services/api';
 import toast from 'react-hot-toast';
-import { ChevronDown, ChevronUp, Table2, Loader2, Database, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
 
 export const Workflow: React.FC = () => {
@@ -23,6 +23,28 @@ export const Workflow: React.FC = () => {
   const [loadingFull, setLoadingFull] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage] = useState(50);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [canScrollRight, setCanScrollRight] = useState(false);
+  const [canScrollLeft, setCanScrollLeft] = useState(false);
+
+  const checkScroll = () => {
+    if (scrollContainerRef.current) {
+      const { scrollLeft, scrollWidth, clientWidth } = scrollContainerRef.current;
+      setCanScrollLeft(scrollLeft > 0);
+      setCanScrollRight(Math.ceil(scrollLeft + clientWidth) < scrollWidth);
+    }
+  };
+
+  useEffect(() => {
+    checkScroll();
+    window.addEventListener('resize', checkScroll);
+    // slight delay to allow rendering to complete
+    const timeout = setTimeout(checkScroll, 100);
+    return () => {
+      window.removeEventListener('resize', checkScroll);
+      clearTimeout(timeout);
+    };
+  }, [steps]);
 
   const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
 
@@ -177,35 +199,68 @@ export const Workflow: React.FC = () => {
   // (This allows going back from completed dashboard)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-8">
+    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-8 pt-20 sm:pt-8">
       <div className="max-w-7xl mx-auto">
-        <div className="text-center mb-12">
-          <h1 className="text-5xl font-bold text-white mb-4">BI Agent Pipeline</h1>
-          <p className="text-xl text-blue-100">Transform your data into actionable insights</p>
+        <div className="text-center mb-12 px-16 sm:px-0">
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-white mb-4">BI Agent Pipeline</h1>
+          <p className="text-base sm:text-xl text-blue-100">Transform your data into actionable insights</p>
         </div>
 
-        <div
-          className="flex flex-nowrap items-stretch w-full mb-12 overflow-visible"
-          style={{ minWidth: 0 }}
-        >
-          {steps.map((step, index) => (
-            <React.Fragment key={step.id}>
-              {index > 0 && (
-                <div className="flex-shrink-0 w-4 sm:w-6 flex items-center justify-center py-6">
-                  <div className="w-full h-0.5 bg-white/40 rounded" />
+        <div className="relative mb-12 group">
+          {canScrollLeft && (
+            <div className="absolute left-0 top-1/2 -translate-y-1/2 z-20 pointer-events-none flex items-center justify-start -ml-2 sm:-ml-6">
+              <button
+                type="button"
+                className="pointer-events-auto bg-white/20 hover:bg-white/40 text-white p-2 md:p-3 rounded-full shadow-xl backdrop-blur-md transition-all"
+                onClick={() => scrollContainerRef.current?.scrollBy({ left: -300, behavior: 'smooth' })}
+              >
+                <ChevronLeft className="w-5 h-5 md:w-6 md:h-6" />
+              </button>
+            </div>
+          )}
+
+          <div
+            ref={scrollContainerRef}
+            onScroll={checkScroll}
+            className="flex flex-nowrap items-center w-full overflow-x-auto pb-4 pt-4 px-2 snap-x snap-mandatory [&::-webkit-scrollbar]:hidden"
+            style={{
+              minWidth: 0,
+              scrollbarWidth: 'none',
+              msOverflowStyle: 'none'
+            }}
+          >
+            {steps.map((step, index) => (
+              <React.Fragment key={step.id}>
+                {index > 0 && (
+                  <div className="flex-shrink-0 w-3 sm:w-4 md:w-6 flex items-center justify-center">
+                    <div className="w-full h-0.5 bg-white/40 rounded" />
+                  </div>
+                )}
+                <div className="flex-1 min-w-[120px] sm:min-w-[130px] md:min-w-[140px] max-w-[176px] flex justify-center items-center snap-center">
+                  <WorkflowBox
+                    step={step}
+                    index={index}
+                    onClick={() => handleBoxClick(index)}
+                    isActive={index === currentStep}
+                    totalSteps={steps.length}
+                  />
                 </div>
-              )}
-              <div className="flex-1 min-w-0 flex justify-center items-center py-4 px-2 sm:px-3">
-                <WorkflowBox
-                  step={step}
-                  index={index}
-                  onClick={() => handleBoxClick(index)}
-                  isActive={index === currentStep}
-                  totalSteps={steps.length}
-                />
-              </div>
-            </React.Fragment>
-          ))}
+              </React.Fragment>
+            ))}
+          </div>
+
+          {canScrollRight && (
+            <div className="absolute right-0 top-1/2 -translate-y-1/2 z-20 pointer-events-none flex items-center justify-end -mr-2 sm:-mr-6">
+              <button
+                type="button"
+                className="pointer-events-auto bg-white/20 hover:bg-white/40 text-white p-2 md:p-3 rounded-full shadow-xl backdrop-blur-md transition-all animate-bounce"
+                onClick={() => scrollContainerRef.current?.scrollBy({ left: 300, behavior: 'smooth' })}
+                style={{ animationDirection: 'alternate-reverse', animationDuration: '1s' }}
+              >
+                <ChevronRight className="w-5 h-5 md:w-6 md:h-6" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* First 5 rows (collapsible) - Show whenever we have sample data (survives reload) */}
