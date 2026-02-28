@@ -1,5 +1,19 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
+import { get, set, del } from 'idb-keyval';
 import { User, Session } from '@supabase/supabase-js';
+
+const idbStorage: StateStorage = {
+  getItem: async (name: string): Promise<string | null> => {
+    return (await get(name)) || null;
+  },
+  setItem: async (name: string, value: string): Promise<void> => {
+    await set(name, value);
+  },
+  removeItem: async (name: string): Promise<void> => {
+    await del(name);
+  },
+};
 
 export interface PipelineStep {
   id: string;
@@ -23,6 +37,7 @@ export interface AppState {
   tablesData: Record<string, any> | null; // Tables data with summaries + sample_data (multi-table)
   cleanedDataSummary: any | null;
   cleanedTablesData: Record<string, any> | null;
+  appliedCleaningOperations: Record<string, any[]>; // Persist applied cleaning history per table
   reportSections: any | null; // Cached report (full object)
   reportDashboardKey: string | null; // Key of dashboard this report was generated for
   errorPopupMessage: string | null; // Message for center-screen error popup
@@ -57,6 +72,7 @@ export interface AppState {
   setCleanedDataSummary: (summary: any) => void;
   setTablesData: (tables: Record<string, any> | null) => void;
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
+  addAppliedCleaningOperations: (operations: any[], tableName?: string) => void;
   setReportCache: (report: any, dashboardKey: string, tableName?: string) => void;
   setDataQualityResult: (data: any, tableName?: string) => void;
   user: User | null;
@@ -89,179 +105,17 @@ const initialSteps: PipelineStep[] = [
   { id: 'report', name: 'Report', status: 'pending' },
 ];
 
-export const useStore = create<AppState>((set, get) => ({
-  sessionId: null,
-  steps: initialSteps,
-  currentStep: -1, // Start with no modal open
-  isMultiTable: false,
-  tableNames: [],
-  selectedTable: null,
-  joinedTable: null,
-  dashboard: null,
-  dataSummary: null,
-  sampleData: null,
-  fullTableData: null,
-  cleanedDataSummary: null,
-  tablesData: null,
-  cleanedTablesData: null,
-  reportSections: null,
-  reportDashboardKey: null,
-  errorPopupMessage: null,
-  modelingNodes: [],
-  modelingEdges: [],
-  modelSchema: null,
-  dashboards: {},
-  reports: {},
-  dataQualityResults: {},
-  autoModelingStatus: 'idle',
-  user: null,
-  session: null,
-
-  tcdSuggestions: [],
-  generatedTcds: [],
-
-  currentView: 'workflow',
-  currentProjectId: null,
-
-  setCurrentView: (view) => set({ currentView: view }),
-  setCurrentProjectId: (id) => set({ currentProjectId: id }),
-
-  serializeState: () => {
-    const state = get();
-    // Return all metadata, arrays, UI states, and config objects
-    // Explicitly EXCLUDE huge raw data blocks to save space.
-    return {
-      steps: state.steps,
-      currentStep: state.currentStep,
-      isMultiTable: state.isMultiTable,
-      tableNames: state.tableNames,
-      selectedTable: state.selectedTable,
-      modelingNodes: state.modelingNodes,
-      modelingEdges: state.modelingEdges,
-      modelSchema: state.modelSchema,
-      dashboards: state.dashboards,
-      reports: state.reports,
-      dataQualityResults: state.dataQualityResults,
-      autoModelingStatus: state.autoModelingStatus,
-      tcdSuggestions: state.tcdSuggestions,
-      generatedTcds: state.generatedTcds,
-      currentProjectId: state.currentProjectId,
-      dataSummary: state.dataSummary,
-    };
-  },
-
-  restoreState: (savedState, projectId) =>
-    set((state) => ({
-      ...state,
-      ...savedState, // Inject saved configurations
-      currentView: 'workflow', // Jump to workspace
-      currentProjectId: projectId || null, // Set project ID from argument
-      // Clear data arrays during a load, so it prompts user to 'load data' when necessary
-      sampleData: null,
-      fullTableData: null,
-      tablesData: null,
-      cleanedTablesData: null,
-      cleanedDataSummary: null
-    })),
-
-  setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
-  setTcdSuggestions: (suggestions) => set({ tcdSuggestions: suggestions }),
-  setGeneratedTcds: (tcds) => set({ generatedTcds: tcds }),
-  setUser: (user) => set({ user }),
-  setSession: (session) => set({ session }),
-
-  setSessionId: (id) => set({ sessionId: id }),
-
-  updateStepStatus: (stepId, status, data) =>
-    set((state) => ({
-      steps: state.steps.map((step) =>
-        step.id === stepId ? { ...step, status, data } : step
-      ),
-    })),
-
-  setCurrentStep: (step) => set({ currentStep: step }),
-
-  setMultiTable: (isMulti, tables = []) =>
-    set({ isMultiTable: isMulti, tableNames: tables }),
-
-  addTable: (tableName) =>
-    set((state) => {
-      if (state.tableNames.includes(tableName)) return state;
-      return { tableNames: [...state.tableNames, tableName] };
-    }),
-
-  addTableData: (tableName, data) =>
-    set((state) => ({
-      tablesData: {
-        ...state.tablesData,
-        [tableName]: data,
-      },
-    })),
-
-  setSelectedTable: (table) => set({ selectedTable: table }),
-
-  setJoinedTable: (table) => set({ joinedTable: table }),
-
-  setDashboard: (dashboard, tableName) =>
-    set((state) => ({
-      dashboard,
-      dashboards: {
-        ...state.dashboards,
-        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: dashboard
-      }
-    })),
-
-  setDataSummary: (summary) => set({ dataSummary: summary }),
-  setSampleData: (rows) => set({ sampleData: rows }),
-  setFullTableData: (rows) => set({ fullTableData: rows }),
-  setCleanedDataSummary: (summary) => set({ cleanedDataSummary: summary }),
-  setTablesData: (tables) => set({ tablesData: tables }),
-
-  setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
-
-  setReportCache: (report, dashboardKey, tableName) =>
-    set((state) => ({
-      reportSections: report, // Reusing this field name or update types elsewhere? Better to keep 'reportSections' as 'any' for now or rename.
-      // Actually 'reportSections' in AppState interface (line 25) is `any[] | null`. Let's assume we can cast or change it.
-      // Wait, the interface AppState has `reportSections: any[] | null`.
-      // I should update line 25 too.
-      reportDashboardKey: dashboardKey,
-      reports: {
-        ...state.reports,
-        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: report
-      }
-    })),
-
-  setDataQualityResult: (data, tableName) =>
-    set((state) => ({
-      dataQualityResults: {
-        ...state.dataQualityResults,
-        [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: data
-      }
-    })),
-
-  clearReportCache: () =>
-    set((state) => ({
-      reportSections: null,
-      reportDashboardKey: null,
-      steps: state.steps.map((s) =>
-        s.id === 'report' ? { ...s, status: 'pending' as const } : s
-      ),
-    })),
-  setModelingNodes: (nodes) => set({ modelingNodes: nodes }),
-  setModelingEdges: (edges) => set({ modelingEdges: edges }),
-  setModelSchema: (schema) => set({ modelSchema: schema }),
-  setErrorPopup: (message) => set({ errorPopupMessage: message }),
-
-  reset: () =>
-    set({
+export const useStore = create<AppState>()(
+  persist(
+    (set, get) => ({
       sessionId: null,
       steps: initialSteps,
-      currentStep: -1,
+      currentStep: -1, // Start with no modal open
       isMultiTable: false,
       tableNames: [],
       selectedTable: null,
       joinedTable: null,
+      // Default object states
       dashboard: null,
       dataSummary: null,
       sampleData: null,
@@ -269,18 +123,209 @@ export const useStore = create<AppState>((set, get) => ({
       cleanedDataSummary: null,
       tablesData: null,
       cleanedTablesData: null,
+      appliedCleaningOperations: {},
       reportSections: null,
       reportDashboardKey: null,
       errorPopupMessage: null,
       modelingNodes: [],
       modelingEdges: [],
+      modelSchema: null,
       dashboards: {},
       reports: {},
       dataQualityResults: {},
       autoModelingStatus: 'idle',
+      user: null,
+      session: null,
+
       tcdSuggestions: [],
       generatedTcds: [],
+
       currentView: 'workflow',
       currentProjectId: null,
+
+      setCurrentView: (view) => set({ currentView: view }),
+      setCurrentProjectId: (id) => set({ currentProjectId: id }),
+
+      serializeState: () => {
+        const state = get();
+        // Return all metadata, arrays, UI states, and config objects
+        // Explicitly EXCLUDE huge raw data blocks to save space.
+        return {
+          steps: state.steps,
+          currentStep: state.currentStep,
+          isMultiTable: state.isMultiTable,
+          tableNames: state.tableNames,
+          selectedTable: state.selectedTable,
+          modelingNodes: state.modelingNodes,
+          modelingEdges: state.modelingEdges,
+          modelSchema: state.modelSchema,
+          dashboards: state.dashboards,
+          reports: state.reports,
+          dataQualityResults: state.dataQualityResults,
+          autoModelingStatus: state.autoModelingStatus,
+          tcdSuggestions: state.tcdSuggestions,
+          generatedTcds: state.generatedTcds,
+          appliedCleaningOperations: state.appliedCleaningOperations,
+          currentProjectId: state.currentProjectId,
+          dataSummary: state.dataSummary,
+        };
+      },
+
+      restoreState: (savedState, projectId) =>
+        set((state) => ({
+          ...state,
+          ...savedState, // Inject saved configurations
+          currentView: 'workflow', // Jump to workspace
+          currentProjectId: projectId || null, // Set project ID from argument
+          // Clear data arrays during a load, so it prompts user to 'load data' when necessary
+          sampleData: null,
+          fullTableData: null,
+          tablesData: null,
+          cleanedTablesData: null,
+          cleanedDataSummary: null,
+          appliedCleaningOperations: savedState.appliedCleaningOperations || {},
+        })),
+
+      setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
+      setTcdSuggestions: (suggestions) => set({ tcdSuggestions: suggestions }),
+      setGeneratedTcds: (tcds) => set({ generatedTcds: tcds }),
+      setUser: (user) => set({ user }),
+      setSession: (session) => set({ session }),
+
+      setSessionId: (id) => set({ sessionId: id }),
+
+      updateStepStatus: (stepId, status, data) =>
+        set((state) => ({
+          steps: state.steps.map((step) =>
+            step.id === stepId ? { ...step, status, data } : step
+          ),
+        })),
+
+      setCurrentStep: (step) => set({ currentStep: step }),
+
+      setMultiTable: (isMulti, tables = []) =>
+        set({ isMultiTable: isMulti, tableNames: tables }),
+
+      addTable: (tableName) =>
+        set((state) => {
+          if (state.tableNames.includes(tableName)) return state;
+          return { tableNames: [...state.tableNames, tableName] };
+        }),
+
+      addTableData: (tableName, data) =>
+        set((state) => ({
+          tablesData: {
+            ...state.tablesData,
+            [tableName]: data,
+          },
+        })),
+
+      setSelectedTable: (table) => set({ selectedTable: table }),
+
+      setJoinedTable: (table) => set({ joinedTable: table }),
+
+      setDashboard: (dashboard, tableName) =>
+        set((state) => ({
+          dashboard,
+          dashboards: {
+            ...state.dashboards,
+            [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: dashboard
+          }
+        })),
+
+      setDataSummary: (summary) => set({ dataSummary: summary }),
+      setSampleData: (rows) => set({ sampleData: rows }),
+      setFullTableData: (rows) => set({ fullTableData: rows }),
+      setCleanedDataSummary: (summary) => set({ cleanedDataSummary: summary }),
+      setTablesData: (tables) => set({ tablesData: tables }),
+
+      setCleanedTablesData: (tables) => set({ cleanedTablesData: tables }),
+
+      addAppliedCleaningOperations: (operations, tableName) => set((state) => {
+        const key = tableName || 'default';
+        const existingOps = state.appliedCleaningOperations[key] || [];
+        return {
+          appliedCleaningOperations: {
+            ...state.appliedCleaningOperations,
+            [key]: [...existingOps, ...operations],
+          },
+        };
+      }),
+
+      setReportCache: (report, dashboardKey, tableName) =>
+        set((state) => ({
+          reportSections: report, // Reusing this field name or update types elsewhere? Better to keep 'reportSections' as 'any' for now or rename.
+          // Actually 'reportSections' in AppState interface (line 25) is `any[] | null`. Let's assume we can cast or change it.
+          // Wait, the interface AppState has `reportSections: any[] | null`.
+          // I should update line 25 too.
+          reportDashboardKey: dashboardKey,
+          reports: {
+            ...state.reports,
+            [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: report
+          }
+        })),
+
+      setDataQualityResult: (data, tableName) =>
+        set((state) => ({
+          dataQualityResults: {
+            ...state.dataQualityResults,
+            [tableName || state.selectedTable || (state.tableNames[0] || 'default')]: data
+          }
+        })),
+
+      clearReportCache: () =>
+        set((state) => ({
+          reportSections: null,
+          reportDashboardKey: null,
+          steps: state.steps.map((s) =>
+            s.id === 'report' ? { ...s, status: 'pending' as const } : s
+          ),
+        })),
+      setModelingNodes: (nodes) => set({ modelingNodes: nodes }),
+      setModelingEdges: (edges) => set({ modelingEdges: edges }),
+      setModelSchema: (schema) => set({ modelSchema: schema }),
+      setErrorPopup: (message) => set({ errorPopupMessage: message }),
+
+      reset: () =>
+        set({
+          sessionId: null,
+          steps: initialSteps,
+          currentStep: -1,
+          isMultiTable: false,
+          tableNames: [],
+          selectedTable: null,
+          joinedTable: null,
+          dashboard: null,
+          dataSummary: null,
+          sampleData: null,
+          fullTableData: null,
+          cleanedDataSummary: null,
+          tablesData: null,
+          cleanedTablesData: null,
+          appliedCleaningOperations: {},
+          reportSections: null,
+          reportDashboardKey: null,
+          errorPopupMessage: null,
+          modelingNodes: [],
+          modelingEdges: [],
+          dashboards: {},
+          reports: {},
+          dataQualityResults: {},
+          autoModelingStatus: 'idle',
+          tcdSuggestions: [],
+          generatedTcds: [],
+          currentView: 'workflow',
+          currentProjectId: null,
+        }),
     }),
-}));
+    {
+      name: 'bi-agent-storage',
+      storage: createJSONStorage(() => idbStorage),
+      partialize: (state) => {
+        // Exclude ephemeral UI states or Auth objects that Supabase handles independently
+        const { user, session, errorPopupMessage, autoModelingStatus, ...persistedState } = state;
+        return persistedState;
+      },
+    }
+  )
+);

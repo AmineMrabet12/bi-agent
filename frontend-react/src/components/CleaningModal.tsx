@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Loader2, CheckCircle2 } from 'lucide-react';
+import { Sparkles, Loader2, CheckCircle2, MessageSquarePlus, X } from 'lucide-react';
 import { Modal } from './Modal';
 import { analyzeData, applyCleaning } from '../services/api';
 import { useStore } from '../store/useStore';
@@ -7,7 +7,7 @@ import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 export const CleaningModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, updateStepStatus, currentStep, setCurrentStep, cleanedDataSummary, cleanedTablesData, setErrorPopup, user } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, updateStepStatus, currentStep, setCurrentStep, cleanedDataSummary, cleanedTablesData, appliedCleaningOperations, addAppliedCleaningOperations, setErrorPopup, user } = useStore();
   const [loading, setLoading] = useState(false);
   const [analysis, setAnalysis] = useState<any>(null);
   const [selectedOperations, setSelectedOperations] = useState<string[]>([]);
@@ -15,8 +15,12 @@ export const CleaningModal: React.FC = () => {
   const [userRequest, setUserRequest] = useState('');
   const [useCleanedData, setUseCleanedData] = useState(false);
   const [isAnalyzingCleaned, setIsAnalyzingCleaned] = useState(false);
+  const [isCustomRequestOpen, setIsCustomRequestOpen] = useState(false);
 
   const isOpen = currentStep === 3;
+
+  const currentTargetTable = isMultiTable ? (selectedTable || tableNames[0]) : 'default';
+  const previouslyAppliedOps = appliedCleaningOperations[currentTargetTable] || [];
 
   // Check if cleaned data exists
   const hasCleanedData = isMultiTable
@@ -40,7 +44,7 @@ export const CleaningModal: React.FC = () => {
     // Don't reset useCleanedData - keep it so next time we analyze cleaned data by default
   };
 
-  const handleAnalyze = async () => {
+  const handleAnalyze = async (isCustomRequest: boolean = false) => {
     if (!sessionId) {
       setErrorPopup('No session found');
       return;
@@ -60,9 +64,16 @@ export const CleaningModal: React.FC = () => {
 
     try {
       const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
-      const result = await analyzeData(sessionId, tableName, shouldUseCleaned, userRequest.trim() || undefined);
+
+      let finalUserRequest: string | undefined = undefined;
+      if (isCustomRequest && userRequest.trim()) {
+        finalUserRequest = `CRITICAL INSTRUCTION: Generate operations EXCLUSIVELY answering the following user request. Do not include any general data quality suggestions. Request: ${userRequest.trim()}`;
+      }
+
+      const result = await analyzeData(sessionId, tableName, shouldUseCleaned, finalUserRequest);
       setAnalysis(result.proposal);
       toast.success(`Analysis complete! (${shouldUseCleaned ? 'Cleaned data' : 'Original data'})`);
+      setIsCustomRequestOpen(false); // Close the popup upon success
     } catch (error: any) {
       const msg = error.response?.data?.detail || 'Failed to analyze data';
       setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
@@ -118,6 +129,7 @@ export const CleaningModal: React.FC = () => {
       }
 
       updateStepStatus('cleaning', 'completed', result);
+      addAppliedCleaningOperations(operations, tableName || 'default');
       toast.success('Data cleaning applied successfully!');
 
       // 1. Silent Save to Supabase Cloud if user is authenticated
@@ -182,22 +194,28 @@ export const CleaningModal: React.FC = () => {
 
         {!analysis && (
           <div className="space-y-4">
-            {/* User Request Input */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Custom Request (Optional)
-              </label>
-              <textarea
-                value={userRequest}
-                onChange={(e) => setUserRequest(e.target.value)}
-                placeholder="E.g., 'Remove all rows with missing values in the price column' or 'Standardize date formats'"
-                className="w-full p-3 border border-gray-300 rounded-lg resize-none"
-                rows={3}
-              />
-              <p className="text-xs text-gray-500 mt-1">
-                Describe specific cleaning operations you'd like the AI to suggest
-              </p>
-            </div>
+            {/* User Request Input removed to be put inside popup */}
+
+            {/* Previously Applied Operations */}
+            {previouslyAppliedOps.length > 0 && (
+              <div className="bg-green-50 border border-green-200 rounded-lg p-4">
+                <h3 className="font-semibold text-green-800 mb-3 flex items-center gap-2">
+                  <CheckCircle2 className="w-5 h-5" />
+                  Already Applied Cleaning
+                </h3>
+                <div className="space-y-2 max-h-48 overflow-y-auto pr-2">
+                  {previouslyAppliedOps.map((op: any, i: number) => (
+                    <div key={i} className="bg-white border border-green-100 p-2 rounded text-sm text-green-900 shadow-sm flex items-start gap-2">
+                      <Sparkles className="w-4 h-4 text-green-500 mt-0.5" />
+                      <div>
+                        <strong>{op.operation_type || op.operation || `Operation ${i + 1}`}</strong>
+                        <p className="text-xs text-green-700 mt-0.5">{op.description || op.reason}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
 
             {/* Data Source Selection */}
             {hasCleanedData && (
@@ -219,31 +237,76 @@ export const CleaningModal: React.FC = () => {
               </div>
             )}
 
-            <div className="text-center py-4">
+            <div className="text-center py-4 relative">
               <Sparkles className="w-16 h-16 mx-auto mb-4 text-blue-500" />
               <p className="text-gray-600 mb-4">
                 {hasCleanedData && useCleanedData
                   ? 'Click the button below to analyze your cleaned data and get additional cleaning suggestions.'
                   : 'Click the button below to analyze your data and get cleaning suggestions.'}
               </p>
-              <button
-                onClick={handleAnalyze}
-                disabled={loading}
-                className="bg-blue-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2 mx-auto relative z-50"
-                style={{ pointerEvents: loading ? 'none' : 'auto' }}
-              >
-                {loading ? (
-                  <>
-                    <Loader2 className="w-5 h-5 animate-spin" />
-                    Analyzing...
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="w-5 h-5" />
-                    {hasCleanedData && useCleanedData ? 'Analyze Cleaned Data' : 'Analyze Data'}
-                  </>
-                )}
-              </button>
+
+              {isCustomRequestOpen && (
+                <div className="bg-white border border-gray-200 shadow-md rounded-xl p-4 mb-4 text-left transition-all">
+                  <div className="flex justify-between items-center mb-2">
+                    <label className="block text-sm font-medium text-gray-700">
+                      Custom Request
+                    </label>
+                    <button onClick={() => setIsCustomRequestOpen(false)} className="text-gray-400 hover:text-gray-600">
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <textarea
+                    value={userRequest}
+                    onChange={(e) => setUserRequest(e.target.value)}
+                    placeholder="E.g., 'Remove all rows with missing values' or 'Format dates logically'"
+                    className="w-full p-3 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    rows={3}
+                    autoFocus
+                  />
+                  <p className="text-xs text-gray-500 mt-1">
+                    Describe specific cleaning operations you'd like the AI to suggest.
+                  </p>
+                  <div className="flex justify-end gap-2 mt-3">
+                    <button
+                      onClick={() => handleAnalyze(true)}
+                      disabled={loading || !userRequest.trim()}
+                      className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center justify-center gap-2"
+                    >
+                      {loading && isCustomRequestOpen ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                      Generate Custom Suggestions
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  onClick={() => setIsCustomRequestOpen(!isCustomRequestOpen)}
+                  className={`p-3 px-4 rounded-lg font-semibold transition-colors flex items-center justify-center border gap-2 ${userRequest || isCustomRequestOpen ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}
+                  title="Add Custom Request"
+                >
+                  <MessageSquarePlus className="w-5 h-5" />
+                  <span>Custom Cleaning</span>
+                </button>
+                <button
+                  onClick={() => handleAnalyze(false)}
+                  disabled={loading}
+                  className="bg-blue-600 text-white px-6 py-3 rounded-lg font-semibold hover:bg-blue-700 disabled:opacity-50 flex items-center gap-2 relative z-50"
+                  style={{ pointerEvents: loading ? 'none' : 'auto' }}
+                >
+                  {loading && !isCustomRequestOpen ? (
+                    <>
+                      <Loader2 className="w-5 h-5 animate-spin" />
+                      Analyzing...
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="w-5 h-5" />
+                      {hasCleanedData && useCleanedData ? 'Analyze Cleaned Data' : 'Analyze Data'}
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
         )}
@@ -336,19 +399,7 @@ export const CleaningModal: React.FC = () => {
               );
             })()}
 
-            {/* User Request Input (shown when analysis exists) */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
-                Custom Request (Optional)
-              </label>
-              <textarea
-                value={userRequest}
-                onChange={(e) => setUserRequest(e.target.value)}
-                placeholder="E.g., 'Remove all rows with missing values in the price column' or 'Standardize date formats'"
-                className="w-full p-3 border border-gray-300 rounded-lg resize-none"
-                rows={2}
-              />
-            </div>
+            {/* User Request Input removed to be put inside popup */}
 
             {/* Data Source Toggle (shown when cleaned data exists) */}
             {hasCleanedData && (
@@ -367,14 +418,54 @@ export const CleaningModal: React.FC = () => {
               </div>
             )}
 
-            <div className="flex gap-4">
+            {isCustomRequestOpen && (
+              <div className="bg-white border border-gray-200 shadow-md rounded-xl p-4 mb-4 text-left transition-all">
+                <div className="flex justify-between items-center mb-2">
+                  <label className="block text-sm font-medium text-gray-700">
+                    Custom Request
+                  </label>
+                  <button onClick={() => setIsCustomRequestOpen(false)} className="text-gray-400 hover:text-gray-600">
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+                <textarea
+                  value={userRequest}
+                  onChange={(e) => setUserRequest(e.target.value)}
+                  placeholder="E.g., 'Remove all rows with missing values' or 'Format dates logically'"
+                  className="w-full p-3 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  rows={3}
+                  autoFocus
+                />
+                <div className="flex justify-end gap-2 mt-3">
+                  <button
+                    onClick={() => handleAnalyze(true)}
+                    disabled={loading || !userRequest.trim()}
+                    className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-50 flex items-center justify-center gap-2 w-full"
+                  >
+                    {loading && isCustomRequestOpen ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+                    Generate Custom Suggestions
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex gap-3">
               <button
-                onClick={handleAnalyze}
+                onClick={() => setIsCustomRequestOpen(!isCustomRequestOpen)}
+                className={`flex-none px-4 py-2 rounded-lg font-semibold transition-colors flex items-center justify-center border gap-2 ${userRequest || isCustomRequestOpen ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}
+                title="Add Custom Request"
+              >
+                <MessageSquarePlus className="w-5 h-5" />
+                <span className="text-sm">Custom Cleaning</span>
+              </button>
+
+              <button
+                onClick={() => handleAnalyze(false)}
                 disabled={loading}
-                className="flex-1 bg-gray-200 text-gray-700 px-4 py-2 rounded-lg font-semibold hover:bg-gray-300 relative z-50"
+                className="flex-[0.5] bg-gray-200 text-gray-700 px-4 py-2 rounded-lg font-semibold hover:bg-gray-300 relative z-50 flex justify-center items-center"
                 style={{ pointerEvents: loading ? 'none' : 'auto' }}
               >
-                {loading ? (
+                {loading && !isCustomRequestOpen ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin inline mr-2" />
                     Analyzing...

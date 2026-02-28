@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { LogOut, User as UserIcon, AlertTriangle, X, Save, FolderGit2, Crown } from 'lucide-react';
+import { LogOut, User as UserIcon, AlertTriangle, X, Save, FolderGit2, Crown, Trash2 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { supabase } from '../lib/supabase';
 import { SaveProjectModal } from './SaveProjectModal';
@@ -16,6 +16,7 @@ export const UserMenu: React.FC = () => {
     const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
     const [isPlansModalOpen, setIsPlansModalOpen] = useState(false);
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
+    const [showResetConfirm, setShowResetConfirm] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
     // Get initials from email or metadata
@@ -39,6 +40,17 @@ export const UserMenu: React.FC = () => {
     const handleSignOutClick = () => {
         setIsMenuOpen(false);
         setShowLogoutConfirm(true);
+    };
+
+    const handleResetClick = () => {
+        setIsMenuOpen(false);
+        setShowResetConfirm(true);
+    };
+
+    const confirmReset = () => {
+        setShowResetConfirm(false);
+        reset(); // Clear the entire Zustand pipeline state deeply out of IndexedDB
+        toast.success('Workspace eroded successfully. Ready to start fresh!');
     };
 
     const confirmSignOut = async () => {
@@ -124,6 +136,15 @@ export const UserMenu: React.FC = () => {
                         <Crown className="w-4 h-4 text-indigo-500" />
                         Upgrade Plan
                     </button>
+                    <div className="border-t border-gray-100 my-1"></div>
+                    <button
+                        onClick={handleResetClick}
+                        className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-orange-50 hover:text-orange-600 transition-colors flex items-center gap-2"
+                    >
+                        <Trash2 className="w-4 h-4" />
+                        Erase Workspace
+                    </button>
+                    <div className="border-t border-gray-100 my-1"></div>
                     <button
                         onClick={handleSignOutClick}
                         className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-red-50 hover:text-red-700 transition-colors flex items-center gap-2"
@@ -131,6 +152,47 @@ export const UserMenu: React.FC = () => {
                         <LogOut className="w-4 h-4" />
                         Sign Out
                     </button>
+                </div>
+            )}
+
+            {/* Reset Workspace Confirmation Modal */}
+            {showResetConfirm && (
+                <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-[100] flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200">
+                    <div className="bg-white rounded-2xl w-full max-w-sm shadow-2xl overflow-hidden animate-in zoom-in-95 duration-200">
+                        <div className="p-6">
+                            <div className="flex items-start justify-between mb-4">
+                                <div className="bg-orange-100 rounded-full p-3 flex items-center justify-center">
+                                    <Trash2 className="w-6 h-6 text-orange-600" />
+                                </div>
+                                <button
+                                    onClick={() => setShowResetConfirm(false)}
+                                    className="text-gray-400 hover:text-gray-600 transition-colors p-1"
+                                >
+                                    <X className="w-5 h-5" />
+                                </button>
+                            </div>
+
+                            <h3 className="text-xl font-bold text-gray-900 mb-2">Erase Workspace?</h3>
+                            <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+                                Are you sure you want to irrevocably erase your current workspace? This will clear all uploaded data, models, and pivot tables.
+                            </p>
+
+                            <div className="flex gap-3 w-full">
+                                <button
+                                    onClick={() => setShowResetConfirm(false)}
+                                    className="flex-1 px-4 py-2.5 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium text-sm rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-gray-300"
+                                >
+                                    Cancel
+                                </button>
+                                <button
+                                    onClick={confirmReset}
+                                    className="flex-1 px-4 py-2.5 bg-orange-600 hover:bg-orange-700 text-white font-medium text-sm rounded-xl transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-1"
+                                >
+                                    Erase Everything
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             )}
 

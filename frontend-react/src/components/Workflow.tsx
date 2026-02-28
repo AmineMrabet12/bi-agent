@@ -11,8 +11,9 @@ import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
 import { getDataMeta, getFullData, autoModel } from '../services/api';
 import toast from 'react-hot-toast';
-import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles, Zap } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
+import { AgentPowerModal } from './AgentPowerModal';
 
 export const Workflow: React.FC = () => {
   const { steps, currentStep, setCurrentStep, setErrorPopup, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
@@ -23,6 +24,12 @@ export const Workflow: React.FC = () => {
   const [loadingFull, setLoadingFull] = useState(false);
   const [currentPage, setCurrentPage] = useState(1);
   const [rowsPerPage] = useState(50);
+
+  // Agent Power States
+  const [isAgentPowerOpen, setIsAgentPowerOpen] = useState(false);
+  const [agentLogs, setAgentLogs] = useState<string[]>([]);
+  const [agentComplete, setAgentComplete] = useState(false);
+  const [currentAgentAction, setCurrentAgentAction] = useState<string>('');
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [canScrollRight, setCanScrollRight] = useState(false);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
@@ -107,6 +114,133 @@ export const Workflow: React.FC = () => {
       runAutoModel();
     }
   }, [sessionId, isMultiTable, tableNames, autoModelingStatus]);
+
+  const executeAgentPower = async () => {
+    if (!sessionId) return;
+
+    setIsAgentPowerOpen(true);
+    setAgentComplete(false);
+    setAgentLogs(['Initializing Agent Power Sequence...']);
+
+    const addLog = (msg: string) => setAgentLogs(prev => [...prev, msg]);
+    const targetTable = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
+
+    try {
+      // 1. Data Quality
+      setCurrentAgentAction('Analyzing Data Quality...');
+      addLog('Scanning dataset for anomalies and null values...');
+      updateStepStatus('data_quality', 'in_progress');
+      // @ts-ignore
+      const { getDataQuality, applyCleaning, suggestTcd, generateTcd, generateDashboard } = await import('../services/api');
+      const dqResult = await getDataQuality(sessionId, targetTable);
+      useStore.getState().setDataQualityResult(dqResult, targetTable);
+      updateStepStatus('data_quality', 'completed');
+      addLog('Data Quality scan complete & saved.');
+
+      // 2. Data Cleaning
+      setCurrentAgentAction('Applying Automated Cleaning...');
+      addLog('Triggering default data cleansing parameters...');
+      updateStepStatus('cleaning', 'in_progress');
+
+      // @ts-ignore
+      const { analyzeData } = await import('../services/api');
+      const analysisData = await analyzeData(sessionId, targetTable, false, 'Auto-clean missing values and standardizations');
+      const analysisPayload = analysisData?.proposal;
+      const allOps = analysisPayload?.operations || analysisPayload?.cleaning_operations || [];
+      const safeOps = Array.isArray(allOps) ? allOps : [];
+      // Apply operations
+      const cleanResult = await applyCleaning(sessionId, safeOps, targetTable);
+
+      const store = useStore.getState();
+      if (store.isMultiTable && targetTable && cleanResult.summary) {
+        const currentCleanedTablesData = store.cleanedTablesData || {};
+        const updatedCleanedTablesData = {
+          ...currentCleanedTablesData,
+          [targetTable]: {
+            ...currentCleanedTablesData[targetTable],
+            summary: cleanResult.summary,
+            shape: cleanResult.shape,
+            columns: cleanResult.columns,
+          }
+        };
+        store.setCleanedTablesData(updatedCleanedTablesData);
+        store.setCleanedDataSummary(cleanResult.summary);
+      } else if (cleanResult.summary) {
+        store.setCleanedDataSummary(cleanResult.summary);
+      }
+
+      store.addAppliedCleaningOperations(safeOps, targetTable);
+      updateStepStatus('cleaning', 'completed', cleanResult);
+      addLog(`Data successfully cleaned resulting in ${safeOps.length} operations applied.`);
+
+      // 3. Pivot Tables (TCD)
+      setCurrentAgentAction('Designing Pivot Tables...');
+      addLog('Generating AI-suggested TCD layouts...');
+      updateStepStatus('tcd', 'in_progress');
+      const tcdRes = await suggestTcd(sessionId, targetTable, true);
+      const tcdSuggestions = tcdRes?.suggestions || [];
+      useStore.getState().setTcdSuggestions(tcdSuggestions);
+
+      if (tcdSuggestions.length > 0) {
+        addLog(`Found ${tcdSuggestions.length} Pivot strategies. Generating all...`);
+        const tcdResult = await generateTcd(sessionId, tcdSuggestions, targetTable, true);
+        useStore.getState().setGeneratedTcds(tcdResult?.tcds || []);
+        addLog('Pivot Table generated and saved.');
+      } else {
+        addLog('No ideal Pivot Table layouts found. Skipping...');
+      }
+      updateStepStatus('tcd', 'completed');
+
+      // 4. Dashboard Generate
+      setCurrentAgentAction('Constructing Dashboard...');
+      addLog('Assembling charts, metrics, and interactive dashboard layout...');
+      updateStepStatus('dashboard', 'in_progress');
+
+      const dashData = await generateDashboard(sessionId, targetTable);
+
+      if (dashData && dashData.charts && Array.isArray(dashData.charts)) {
+        useStore.getState().setDashboard(dashData, targetTable);
+        addLog('Dashboard successfully constructed.');
+        updateStepStatus('dashboard', 'completed');
+
+        // 5. Report Generate
+        setCurrentAgentAction('Writing Executive Report...');
+        addLog('Synthesizing Dashboard insights into an Executive Summary...');
+        updateStepStatus('report', 'in_progress');
+
+        // @ts-ignore
+        const { generateReport } = await import('../services/api');
+        const reportChartsMeta = dashData.charts.map((c: any) => ({
+          title: c.title || 'Untitled',
+          type: c.type || 'bar'
+        }));
+
+        const repData = await generateReport(
+          reportChartsMeta,
+          sessionId,
+          targetTable
+        );
+        useStore.getState().setReportCache(repData, 'auto-generated', targetTable);
+        addLog('Executive Report drafted successfully.');
+        updateStepStatus('report', 'completed');
+
+      } else {
+        throw new Error("Invalid Dashboard generated.");
+      }
+
+      // Finish Sequence
+      setCurrentAgentAction('Sequence Complete ✨');
+      addLog('Agent Power cycle finalized gracefully.');
+      setAgentComplete(true);
+
+    } catch (e: any) {
+      console.error('Agent Power Failed:', e);
+      addLog(`❌ Agent Power encountered an error: ${e.message || 'Unknown error'}`);
+      setCurrentAgentAction('Process Terminated early.');
+      // Stop the process but allow them to close it
+      setAgentComplete(true);
+    }
+  };
 
   const handleLoadAllClick = async () => {
     console.log('handleLoadAllClick called', { sessionId, tableName });
@@ -199,8 +333,35 @@ export const Workflow: React.FC = () => {
   // (This allows going back from completed dashboard)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-8 pt-20 sm:pt-8">
+    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-8 pt-20 sm:pt-8 relative">
       <div className="max-w-7xl mx-auto">
+
+        {/* Agent Power Button */}
+        {steps[0].status === 'completed' && (
+          <div className="absolute top-6 left-6 z-10 hidden sm:block">
+            <button
+              onClick={executeAgentPower}
+              className="group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 hover:from-teal-300 hover:to-emerald-400 text-white px-5 py-2.5 rounded-full font-bold shadow-lg shadow-emerald-500/30 transition-all hover:-translate-y-0.5"
+            >
+              <Zap className="w-5 h-5 group-hover:animate-pulse" />
+              <span>Agent Power</span>
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Agent Power Button */}
+        {steps[0].status === 'completed' && (
+          <div className="absolute top-24 left-1/2 -translate-x-1/2 z-10 sm:hidden">
+            <button
+              onClick={executeAgentPower}
+              className="group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 text-white px-6 py-2 rounded-full font-bold shadow-lg shadow-emerald-500/30 transition-all"
+            >
+              <Zap className="w-5 h-5" />
+              <span>Agent Power</span>
+            </button>
+          </div>
+        )}
+
         <div className="text-center mb-12 px-16 sm:px-0">
           <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-white mb-4">BI Agent Pipeline</h1>
           <p className="text-base sm:text-xl text-blue-100">Transform your data into actionable insights</p>
@@ -475,8 +636,16 @@ export const Workflow: React.FC = () => {
         <TCDModal />
         <DataQualityModal />
         <CleaningModal />
+
+        {/* Agent Power Overlay Modal */}
+        <AgentPowerModal
+          isOpen={isAgentPowerOpen}
+          onClose={() => setIsAgentPowerOpen(false)}
+          logs={agentLogs}
+          isComplete={agentComplete}
+          currentAction={currentAgentAction}
+        />
       </div>
     </div>
   );
 };
-
