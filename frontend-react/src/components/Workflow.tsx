@@ -14,9 +14,10 @@ import toast from 'react-hot-toast';
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles, Zap } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { AgentPowerModal } from './AgentPowerModal';
+import { AgentPowerIntroModal } from './AgentPowerIntroModal';
 
 export const Workflow: React.FC = () => {
-  const { steps, currentStep, setCurrentStep, setErrorPopup, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId } = useStore();
+  const { steps, currentStep, setCurrentStep, setErrorPopup, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId, hasSeenAgentPowerIntro } = useStore();
   const [showFirst5Rows, setShowFirst5Rows] = useState(false);
   const [showLoadConfirm, setShowLoadConfirm] = useState(false);
   const [loadMeta, setLoadMeta] = useState<{ row_count: number; column_count: number; memory_mb: number } | null>(null);
@@ -337,30 +338,42 @@ export const Workflow: React.FC = () => {
       <div className="max-w-7xl mx-auto">
 
         {/* Agent Power Button */}
-        {steps[0].status === 'completed' && (
-          <div className="absolute top-6 left-6 z-10 hidden sm:block">
-            <button
-              onClick={executeAgentPower}
-              className="group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 hover:from-teal-300 hover:to-emerald-400 text-white px-5 py-2.5 rounded-full font-bold shadow-lg shadow-emerald-500/30 transition-all hover:-translate-y-0.5"
-            >
-              <Zap className="w-5 h-5 group-hover:animate-pulse" />
-              <span>Agent Power</span>
-            </button>
-          </div>
-        )}
+        {steps[0].status === 'completed' && (() => {
+          const isIntroOpen = !hasSeenAgentPowerIntro;
+          return (
+            <div className={`absolute top-6 left-6 hidden sm:block transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-10'}`}>
+              <button
+                onClick={executeAgentPower}
+                className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 hover:from-teal-300 hover:to-emerald-400 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
+                    ? 'px-6 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
+                    : 'px-5 py-2.5 rounded-full hover:-translate-y-0.5'
+                  }`}
+              >
+                <Zap className={`w-5 h-5 ${isIntroOpen ? '' : 'group-hover:animate-pulse'}`} />
+                <span>Agent Power</span>
+              </button>
+            </div>
+          );
+        })()}
 
         {/* Mobile Agent Power Button */}
-        {steps[0].status === 'completed' && (
-          <div className="absolute top-24 left-1/2 -translate-x-1/2 z-10 sm:hidden">
-            <button
-              onClick={executeAgentPower}
-              className="group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 text-white px-6 py-2 rounded-full font-bold shadow-lg shadow-emerald-500/30 transition-all"
-            >
-              <Zap className="w-5 h-5" />
-              <span>Agent Power</span>
-            </button>
-          </div>
-        )}
+        {steps[0].status === 'completed' && (() => {
+          const isIntroOpen = !hasSeenAgentPowerIntro;
+          return (
+            <div className={`absolute top-24 left-1/2 -translate-x-1/2 sm:hidden transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-10'}`}>
+              <button
+                onClick={executeAgentPower}
+                className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
+                    ? 'px-8 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
+                    : 'px-6 py-2 rounded-full'
+                  }`}
+              >
+                <Zap className="w-5 h-5" />
+                <span>Agent Power</span>
+              </button>
+            </div>
+          );
+        })()}
 
         <div className="text-center mb-12 px-16 sm:px-0">
           <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-white mb-4">BI Agent Pipeline</h1>
@@ -636,6 +649,7 @@ export const Workflow: React.FC = () => {
         <TCDModal />
         <DataQualityModal />
         <CleaningModal />
+        <AgentPowerIntroModal />
 
         {/* Agent Power Overlay Modal */}
         <AgentPowerModal

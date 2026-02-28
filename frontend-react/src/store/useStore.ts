@@ -94,6 +94,10 @@ export interface AppState {
   resumeUploadCallback: (() => void) | null;
   setResumeUploadCallback: (cb: (() => void) | null) => void;
 
+  // Agent Power Intro
+  hasSeenAgentPowerIntro: boolean;
+  setHasSeenAgentPowerIntro: (seen: boolean) => void;
+
   // --- Project Gallery Additions ---
   currentView: 'workflow' | 'gallery';
   setCurrentView: (view: 'workflow' | 'gallery') => void;
@@ -152,9 +156,11 @@ export const useStore = create<AppState>()(
       currentProjectId: null,
       isSaveModalOpen: false,
       resumeUploadCallback: null,
+      hasSeenAgentPowerIntro: false,
 
       setIsSaveModalOpen: (isOpen) => set({ isSaveModalOpen: isOpen }),
       setResumeUploadCallback: (cb) => set({ resumeUploadCallback: cb }),
+      setHasSeenAgentPowerIntro: (seen) => set({ hasSeenAgentPowerIntro: seen }),
       setCurrentView: (view) => set({ currentView: view }),
       setCurrentProjectId: (id) => set({ currentProjectId: id }),
 
@@ -299,7 +305,7 @@ export const useStore = create<AppState>()(
       setErrorPopup: (message) => set({ errorPopupMessage: message }),
 
       reset: () =>
-        set({
+        set((state) => ({
           sessionId: null,
           steps: initialSteps,
           currentStep: -1,
@@ -330,7 +336,8 @@ export const useStore = create<AppState>()(
           currentProjectId: null,
           isSaveModalOpen: false,
           resumeUploadCallback: null,
-        }),
+          hasSeenAgentPowerIntro: state.hasSeenAgentPowerIntro, // explicitly preserve
+        })),
     }),
     {
       name: 'bi-agent-storage',
