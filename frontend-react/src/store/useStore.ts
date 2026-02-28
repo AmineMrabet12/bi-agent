@@ -87,8 +87,11 @@ export interface AppState {
   reset: () => void;
 
   // Global UI States
+  // Global Modals
   isSaveModalOpen: boolean;
   setIsSaveModalOpen: (isOpen: boolean) => void;
+  isAuthModalOpen: boolean;
+  setIsAuthModalOpen: (isOpen: boolean) => void;
 
   // Upload Overwrite Auto-Continue
   resumeUploadCallback: (() => void) | null;
@@ -155,10 +158,12 @@ export const useStore = create<AppState>()(
       currentView: 'workflow',
       currentProjectId: null,
       isSaveModalOpen: false,
+      isAuthModalOpen: false,
       resumeUploadCallback: null,
       hasSeenAgentPowerIntro: false,
 
       setIsSaveModalOpen: (isOpen) => set({ isSaveModalOpen: isOpen }),
+      setIsAuthModalOpen: (isOpen) => set({ isAuthModalOpen: isOpen }),
       setResumeUploadCallback: (cb) => set({ resumeUploadCallback: cb }),
       setHasSeenAgentPowerIntro: (seen) => set({ hasSeenAgentPowerIntro: seen }),
       setCurrentView: (view) => set({ currentView: view }),
@@ -335,6 +340,7 @@ export const useStore = create<AppState>()(
           currentView: 'workflow',
           currentProjectId: null,
           isSaveModalOpen: false,
+          isAuthModalOpen: false,
           resumeUploadCallback: null,
           hasSeenAgentPowerIntro: state.hasSeenAgentPowerIntro, // explicitly preserve
         })),
@@ -344,7 +350,7 @@ export const useStore = create<AppState>()(
       storage: createJSONStorage(() => idbStorage),
       partialize: (state) => {
         // Exclude ephemeral UI states or Auth objects that Supabase handles independently
-        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, resumeUploadCallback, ...persistedState } = state;
+        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, resumeUploadCallback, ...persistedState } = state;
         return persistedState;
       },
     }

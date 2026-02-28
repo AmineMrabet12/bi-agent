@@ -13,9 +13,9 @@ import ReactFlow, {
   Position,
 } from 'reactflow';
 import 'reactflow/dist/style.css';
-import { GitBranch, Loader2, Save, Sparkles } from 'lucide-react';
+import { GitBranch, Loader2, Save, Sparkles, Wand2 } from 'lucide-react';
 import { Modal } from './Modal';
-import { saveModel } from '../services/api';
+import { saveModel, autoModel } from '../services/api';
 import { useStore } from '../store/useStore';
 import toast from 'react-hot-toast';
 
@@ -73,7 +73,11 @@ const nodeTypes = {
 };
 
 export const ModelingModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, updateStepStatus, currentStep, setCurrentStep, setErrorPopup, autoModelingStatus, modelingEdges, modelSchema } = useStore();
+  const {
+    sessionId, tableNames, isMultiTable, updateStepStatus, currentStep,
+    setCurrentStep, setErrorPopup, autoModelingStatus, setAutoModelingStatus,
+    modelingEdges, setModelingEdges, modelSchema, setModelSchema
+  } = useStore();
 
   // React Flow State
   const [nodes, setNodes, onNodesChange] = useNodesState([]);
@@ -149,6 +153,51 @@ export const ModelingModal: React.FC = () => {
       setErrorPopup('Failed to initialize modeling view');
     } finally {
       setLoadingSchemas(false);
+    }
+  };
+
+  const handleAutoModel = async () => {
+    if (!sessionId || !isMultiTable || tableNames.length < 2) return;
+
+    setAutoModelingStatus('analyzing');
+    try {
+      const result = await autoModel(sessionId, tableNames);
+
+      if (result.joins && result.joins.length > 0) {
+        const newEdges = result.joins.map((join: any, i: number) => ({
+          id: `e-auto-${i}-${Date.now()}`,
+          source: join.left_table,
+          target: join.right_table,
+          sourceHandle: `${join.left_key}-source`,
+          targetHandle: `${join.right_key}-target`,
+          type: 'smoothstep',
+          animated: true,
+          style: { stroke: '#2563eb', strokeWidth: 2 },
+          markerEnd: { type: 'arrowclosed', color: '#2563eb' },
+          data: {
+            joinType: join.join_type || 'inner',
+            cardinality: join.cardinality || 'many_to_one'
+          },
+          label: `${(join.cardinality || 'many_to_one').replace(/_/g, ':')} (${join.join_type || 'inner'})`
+        }));
+
+        setEdges(newEdges);
+        setModelingEdges(newEdges);
+
+        if (result.schema_suggestion) {
+          setModelSchema(result.schema_suggestion);
+          toast.success('AI Agent suggested a schema structure!', { icon: '🧠' });
+        }
+
+        toast.success(`AI Agent detected ${newEdges.length} relationships!`, { icon: '🤖' });
+      } else {
+        toast('No obvious relationships detected.', { icon: 'ℹ️' });
+      }
+      setAutoModelingStatus('completed');
+    } catch (error) {
+      console.error('Auto-modeling error:', error);
+      setAutoModelingStatus('error');
+      toast.error('Auto-modeling failed. Please model manually.');
     }
   };
 
@@ -316,6 +365,12 @@ export const ModelingModal: React.FC = () => {
                   <span>Active Joins: <strong>{edges.length}</strong></span>
                   <span>Tables: <strong>{nodes.length}</strong></span>
                 </div>
+                <button
+                  onClick={handleAutoModel}
+                  className="px-4 py-2 bg-purple-100 text-purple-700 hover:bg-purple-200 rounded-lg text-sm font-semibold flex items-center gap-2 transition-colors shadow-sm"
+                >
+                  <Wand2 className="w-4 h-4" /> Auto-Detect Joins
+                </button>
               </div>
             </div>
 

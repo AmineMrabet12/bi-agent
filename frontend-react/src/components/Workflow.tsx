@@ -9,7 +9,7 @@ import { CleaningModal } from './CleaningModal';
 import { DashboardView } from './DashboardView';
 import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
-import { getDataMeta, getFullData, autoModel } from '../services/api';
+import { getDataMeta, getFullData } from '../services/api';
 import toast from 'react-hot-toast';
 import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles, Zap } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -56,65 +56,12 @@ export const Workflow: React.FC = () => {
 
   const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
 
-  const { autoModelingStatus, setAutoModelingStatus, setModelingEdges, updateStepStatus, setModelSchema } = useStore();
+  const { updateStepStatus } = useStore();
 
   useEffect(() => {
     setFullTableData(null);
     setCurrentPage(1);
   }, [selectedTable, setFullTableData]);
-
-  // Auto-modeling effect
-  useEffect(() => {
-    if (sessionId && isMultiTable && tableNames.length >= 2 && autoModelingStatus === 'idle') {
-      const runAutoModel = async () => {
-        setAutoModelingStatus('analyzing');
-        updateStepStatus('modeling', 'in_progress');
-
-        try {
-          const result = await autoModel(sessionId, tableNames);
-
-          if (result.joins && result.joins.length > 0) {
-            const newEdges = result.joins.map((join: any, i: number) => ({
-              id: `e-auto-${i}-${Date.now()}`,
-              source: join.left_table,
-              target: join.right_table,
-              sourceHandle: `${join.left_key}-source`,
-              targetHandle: `${join.right_key}-target`,
-              type: 'smoothstep',
-              animated: true,
-              style: { stroke: '#2563eb', strokeWidth: 2 },
-              markerEnd: { type: 'arrowclosed', color: '#2563eb' },
-              data: {
-                joinType: join.join_type || 'inner',
-                cardinality: join.cardinality || 'many_to_one'
-              },
-              label: `${(join.cardinality || 'many_to_one').replace(/_/g, ':')} (${join.join_type || 'inner'})`
-            }));
-            setModelingEdges(newEdges);
-
-            if (result.schema_suggestion) {
-              setModelSchema(result.schema_suggestion);
-              toast.success('AI Agent suggested a schema structure!', { icon: '🧠' });
-            }
-
-            toast.success(`AI Agent detected ${newEdges.length} relationships!`, { icon: '🤖' });
-            updateStepStatus('modeling', 'review');
-          } else {
-            // No joins found
-            toast('No obvious relationships detected.', { icon: 'ℹ️' });
-            updateStepStatus('modeling', 'pending');
-          }
-          setAutoModelingStatus('completed');
-        } catch (error) {
-          console.error('Auto-modeling error:', error);
-          setAutoModelingStatus('error');
-          updateStepStatus('modeling', 'pending');
-          toast.error('Auto-modeling failed. Please model manually.');
-        }
-      };
-      runAutoModel();
-    }
-  }, [sessionId, isMultiTable, tableNames, autoModelingStatus]);
 
   const executeAgentPower = async () => {
     if (!sessionId) return;
@@ -345,8 +292,8 @@ export const Workflow: React.FC = () => {
               <button
                 onClick={executeAgentPower}
                 className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 hover:from-teal-300 hover:to-emerald-400 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
-                    ? 'px-6 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
-                    : 'px-5 py-2.5 rounded-full hover:-translate-y-0.5'
+                  ? 'px-6 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
+                  : 'px-5 py-2.5 rounded-full hover:-translate-y-0.5'
                   }`}
               >
                 <Zap className={`w-5 h-5 ${isIntroOpen ? '' : 'group-hover:animate-pulse'}`} />
@@ -364,8 +311,8 @@ export const Workflow: React.FC = () => {
               <button
                 onClick={executeAgentPower}
                 className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
-                    ? 'px-8 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
-                    : 'px-6 py-2 rounded-full'
+                  ? 'px-8 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
+                  : 'px-6 py-2 rounded-full'
                   }`}
               >
                 <Zap className="w-5 h-5" />

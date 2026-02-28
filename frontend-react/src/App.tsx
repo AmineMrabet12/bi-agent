@@ -19,17 +19,51 @@ function App() {
       const session = response.data.session;
       setSession(session);
       setUser(session?.user ?? null);
+
+      // If there is no authenticated session on load, purge any lingering IndexedDB pipeline state
+      if (!session) {
+        useStore.getState().reset();
+      }
     });
 
     // Listen for changes on auth state (logged in, signed out, etc.)
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (_event: AuthChangeEvent, session: Session | null) => {
+      (event: AuthChangeEvent, session: Session | null) => {
         setSession(session);
         setUser(session?.user ?? null);
+
+        // Wipe pipeline memory if they actively sign out
+        if (event === 'SIGNED_OUT') {
+          useStore.getState().reset();
+        }
       }
     );
 
     return () => subscription.unsubscribe();
+  }, []);
+
+  // Prevent accidental refresh if user has active data but isn't signed in
+  useEffect(() => {
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      // Direct access to state since the normal useStore hook gets frozen during unmounts
+      const state = useStore.getState();
+
+      // If there is no user logged in, but they have active work on the screen
+      if (!state.user && state.sessionId) {
+        // Stop the refresh and pop the browser's default warning dialog
+        e.preventDefault();
+        e.returnValue = '';
+
+        // If the user chooses "Cancel" on the refresh warning, this timeout will execute
+        // triggering the Auth Modal to prompt them to sign in.
+        setTimeout(() => {
+          useStore.getState().setIsAuthModalOpen(true);
+        }, 100);
+      }
+    };
+
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
   }, []);
 
   return (
