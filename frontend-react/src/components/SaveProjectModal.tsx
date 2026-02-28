@@ -10,7 +10,7 @@ interface Props {
 }
 
 export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
-    const { user, serializeState, currentProjectId, setCurrentProjectId } = useStore();
+    const { user, serializeState, currentProjectId, setCurrentProjectId, reset, resumeUploadCallback, setResumeUploadCallback, setCurrentStep } = useStore();
     const [projectName, setProjectName] = useState('');
     const [saving, setSaving] = useState(false);
     const [fetchingName, setFetchingName] = useState(false);
@@ -80,6 +80,22 @@ export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
             setProjectName('');
             onClose();
+
+            // Intercept auto-resume workflow if triggered from Upload overwrite warning
+            if (resumeUploadCallback) {
+                const triggerPendingUpload = resumeUploadCallback;
+                setResumeUploadCallback(null);
+
+                // Clear the pipeline first to ensure nothing blocks the incoming upload
+                reset();
+
+                // As reset zeroes out Modals, forcibly reopen the upload Modal just to be safe
+                setCurrentStep(0);
+
+                setTimeout(() => {
+                    triggerPendingUpload();
+                }, 100);
+            }
         } catch (error: any) {
             toast.error(error.message || 'Failed to save Project');
             console.error(error);

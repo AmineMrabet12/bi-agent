@@ -8,8 +8,11 @@ import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 export const ModernUploadModal: React.FC = () => {
-    const { currentStep, setSessionId, updateStepStatus, setMultiTable, setCurrentStep, setErrorPopup, setSampleData, user } = useStore();
+    const { currentStep, sessionId, setSessionId, updateStepStatus, setMultiTable, setCurrentStep, setErrorPopup, setSampleData, user, reset, setIsSaveModalOpen, setResumeUploadCallback } = useStore();
     const isOpen = currentStep === 0;
+
+    const [showOverwriteConfirm, setShowOverwriteConfirm] = useState(false);
+    const [pendingAction, setPendingAction] = useState<'file' | 'sql' | null>(null);
 
     const [uploadType, setUploadType] = useState<'file' | 'sql'>('file');
     const [file, setFile] = useState<File | null>(null);
@@ -60,8 +63,14 @@ export const ModernUploadModal: React.FC = () => {
     };
 
     // Upload Logic (Reused from UploadModal but with progress simulation)
-    const handleFileUpload = async () => {
+    const handleFileUpload = async (force: boolean = false) => {
         if (!file) return;
+
+        if (sessionId && !force) {
+            setPendingAction('file');
+            setShowOverwriteConfirm(true);
+            return;
+        }
 
         setLoading(true);
         // Simulate progress
@@ -163,8 +172,15 @@ export const ModernUploadModal: React.FC = () => {
         }
     };
 
-    const handleSqlUpload = async () => {
+    const handleSqlUpload = async (force: boolean = false) => {
         if (!selectedDatabase || selectedTables.length === 0) return;
+
+        if (sessionId && !force) {
+            setPendingAction('sql');
+            setShowOverwriteConfirm(true);
+            return;
+        }
+
         setLoading(true);
         try {
             const result = await uploadSqlTables({
@@ -296,7 +312,7 @@ export const ModernUploadModal: React.FC = () => {
                                             ) : (
                                                 <div className="flex gap-3">
                                                     <button onClick={() => setFile(null)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium">Remove</button>
-                                                    <button onClick={handleFileUpload} className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all text-sm font-medium">
+                                                    <button onClick={() => handleFileUpload(false)} className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all text-sm font-medium">
                                                         Process File
                                                     </button>
                                                 </div>
@@ -376,7 +392,7 @@ export const ModernUploadModal: React.FC = () => {
                                             </div>
                                         )}
 
-                                        <button onClick={handleSqlUpload} disabled={loading || selectedTables.length === 0} className="w-full bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all flex items-center justify-center gap-2 py-3">
+                                        <button onClick={() => handleSqlUpload(false)} disabled={loading || selectedTables.length === 0} className="w-full bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all flex items-center justify-center gap-2 py-3">
                                             {loading ? <Loader2 className="animate-spin" /> : `Import ${selectedTables.length} Tables`}
                                         </button>
                                     </div>
@@ -386,6 +402,81 @@ export const ModernUploadModal: React.FC = () => {
                     </AnimatePresence>
                 </div>
             </div>
+
+            {/* Overwrite Confirmation Modal (Absolute layered on top of the generic Modal layer) */}
+            <AnimatePresence>
+                {showOverwriteConfirm && (
+                    <motion.div
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        exit={{ opacity: 0 }}
+                        className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-[150] flex items-center justify-center p-4 sm:p-6"
+                    >
+                        <motion.div
+                            initial={{ scale: 0.95, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.95, opacity: 0 }}
+                            className="bg-white rounded-2xl w-full max-w-md shadow-2xl overflow-hidden"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="p-6">
+                                <h3 className="text-xl font-bold text-gray-900 mb-2">Unsaved Progress Detected</h3>
+                                <p className="text-sm text-gray-600 mb-6 leading-relaxed">
+                                    You have an active session! Uploading new data will erase your current Dashboards, Pivot Tables, and progress. Do you want to save your current project first?
+                                </p>
+
+                                <div className="flex flex-col gap-3 w-full">
+                                    <button
+                                        onClick={() => {
+                                            // Configure the auto-resume callback before booting up the save modal
+                                            setResumeUploadCallback(() => {
+                                                // When the project successfully saves, forcibly pass the pending upload
+                                                if (pendingAction === 'file') handleFileUpload(true);
+                                                if (pendingAction === 'sql') handleSqlUpload(true);
+                                                setPendingAction(null);
+                                            });
+
+                                            setShowOverwriteConfirm(false);
+                                            setCurrentStep(-1);
+                                            setIsSaveModalOpen(true);
+                                        }}
+                                        className="w-full px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-medium text-sm rounded-xl transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 flex items-center justify-center gap-2"
+                                    >
+                                        Save Project First
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            // 1. Reset everything to kill the old pipeline state
+                                            reset();
+                                            // 2. We must keep the modal open manually because reset drops it to -1
+                                            setCurrentStep(0);
+                                            setShowOverwriteConfirm(false);
+                                            // 3. Force trigger cached upload asynchronously to allow React to repaint modal flag
+                                            setTimeout(() => {
+                                                if (pendingAction === 'file') handleFileUpload(true);
+                                                if (pendingAction === 'sql') handleSqlUpload(true);
+                                                setPendingAction(null);
+                                            }, 50);
+                                        }}
+                                        className="w-full px-4 py-3 bg-red-50 hover:bg-red-100 text-red-600 font-medium text-sm rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-red-500"
+                                    >
+                                        Upload Anyway (Delete Old Work)
+                                    </button>
+                                    <button
+                                        onClick={() => {
+                                            setShowOverwriteConfirm(false);
+                                            setPendingAction(null);
+                                        }}
+                                        className="w-full px-4 py-3 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium text-sm rounded-xl transition-colors focus:outline-none focus:ring-2 focus:ring-gray-300"
+                                    >
+                                        Cancel Upload
+                                    </button>
+                                </div>
+                            </div>
+                        </motion.div>
+                    </motion.div>
+                )}
+            </AnimatePresence>
         </Modal>
     );
 };

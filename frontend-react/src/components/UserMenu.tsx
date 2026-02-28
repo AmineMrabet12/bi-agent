@@ -9,11 +9,10 @@ import { PlansModal } from './PlansModal';
 import toast from 'react-hot-toast';
 
 export const UserMenu: React.FC = () => {
-    const { user, reset, currentView, setCurrentView, currentStep } = useStore();
+    const { user, reset, currentView, setCurrentView, currentStep, isSaveModalOpen, setIsSaveModalOpen } = useStore();
     const [isMenuOpen, setIsMenuOpen] = useState(false);
     const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
     const [isAuthPromptModalOpen, setIsAuthPromptModalOpen] = useState(false);
-    const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
     const [isPlansModalOpen, setIsPlansModalOpen] = useState(false);
     const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
     const [showResetConfirm, setShowResetConfirm] = useState(false);
