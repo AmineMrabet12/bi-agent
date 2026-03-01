@@ -279,7 +279,7 @@ export const CleaningModal: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex items-center justify-center gap-3">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-center gap-3 w-full sm:w-auto mt-4 sm:mt-0">
                 <button
                   onClick={() => setIsCustomRequestOpen(!isCustomRequestOpen)}
                   className={`p-3 px-4 rounded-lg font-semibold transition-colors flex items-center justify-center border gap-2 ${userRequest || isCustomRequestOpen ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}
@@ -449,10 +449,10 @@ export const CleaningModal: React.FC = () => {
               </div>
             )}
 
-            <div className="flex gap-3">
+            <div className="flex flex-col sm:flex-row gap-3">
               <button
                 onClick={() => setIsCustomRequestOpen(!isCustomRequestOpen)}
-                className={`flex-none px-4 py-2 rounded-lg font-semibold transition-colors flex items-center justify-center border gap-2 ${userRequest || isCustomRequestOpen ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}
+                className={`flex-none px-4 py-3 sm:py-2 rounded-lg font-semibold transition-colors flex items-center justify-center border gap-2 ${userRequest || isCustomRequestOpen ? 'bg-indigo-50 text-indigo-700 border-indigo-200' : 'bg-white text-gray-600 border-gray-300 hover:bg-gray-50'}`}
                 title="Add Custom Request"
               >
                 <MessageSquarePlus className="w-5 h-5" />

@@ -105,7 +105,7 @@ function App() {
         <Analytics />
 
         {/* Absolute positioning to place it on top of every page layout */}
-        <div className="fixed top-6 right-6 z-40">
+        <div className="fixed top-4 right-4 sm:top-6 sm:right-6 z-40">
           <UserMenu />
         </div>
       </div>

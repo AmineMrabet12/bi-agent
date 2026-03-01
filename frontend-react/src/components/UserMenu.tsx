@@ -74,29 +74,29 @@ export const UserMenu: React.FC = () => {
             {currentView === 'gallery' ? (
                 <button
                     onClick={() => handleAuthGatedAction(() => setCurrentView('workflow'))}
-                    className="bg-white hover:bg-gray-50 text-gray-700 p-2 sm:px-4 sm:py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center justify-center gap-2"
+                    className="bg-white hover:bg-gray-50 text-gray-700 p-2 md:px-4 md:py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center justify-center gap-2"
                     title="Back to Workspace"
                 >
-                    <FolderGit2 className="w-5 h-5 sm:hidden text-indigo-500" />
-                    <span className="hidden sm:inline">Back to Workspace</span>
+                    <FolderGit2 className="w-5 h-5 md:hidden text-indigo-500" />
+                    <span className="hidden md:inline">Back to Workspace</span>
                 </button>
             ) : currentStep === -1 ? (
                 <>
                     <button
                         onClick={() => handleAuthGatedAction(() => setIsSaveModalOpen(true))}
-                        className="bg-indigo-600 hover:bg-indigo-700 text-white p-2.5 sm:px-4 sm:py-2 rounded-full font-medium shadow-sm transition-all flex items-center justify-center gap-2"
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white p-2.5 md:px-4 md:py-2 rounded-full font-medium shadow-sm transition-all flex items-center justify-center gap-2"
                         title="Save Project"
                     >
                         <Save className="w-4 h-4" />
-                        <span className="hidden sm:inline">Save Project</span>
+                        <span className="hidden md:inline">Save Project</span>
                     </button>
                     <button
                         onClick={() => handleAuthGatedAction(() => setCurrentView('gallery'))}
-                        className="bg-white hover:bg-gray-50 text-gray-700 p-2.5 sm:px-4 sm:py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center justify-center gap-2"
+                        className="bg-white hover:bg-gray-50 text-gray-700 p-2.5 md:px-4 md:py-2 rounded-full font-medium shadow-sm border border-gray-200 transition-all flex items-center justify-center gap-2"
                         title="Gallery"
                     >
                         <FolderGit2 className="w-4 h-4 text-indigo-500" />
-                        <span className="hidden sm:inline">Gallery</span>
+                        <span className="hidden md:inline">Gallery</span>
                     </button>
                 </>
             ) : null}

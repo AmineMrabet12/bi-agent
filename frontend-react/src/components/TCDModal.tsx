@@ -166,7 +166,7 @@ export const TCDModal: React.FC = () => {
                     <p className="text-gray-600">Upload data first to generate pivot tables.</p>
                 ) : (
                     <>
-                        <div className="flex flex-wrap items-center justify-between gap-3 bg-gray-50 p-4 rounded-xl border border-gray-200">
+                        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 sm:gap-3 bg-gray-50 p-4 rounded-xl border border-gray-200">
                             <div>
                                 <h3 className="text-md font-semibold text-gray-800 flex items-center gap-2">
                                     <TableProperties className="w-5 h-5 text-blue-600" />
@@ -174,12 +174,12 @@ export const TCDModal: React.FC = () => {
                                 </h3>
                                 <p className="text-sm text-gray-500 mt-1">Select the insights you want to generate.</p>
                             </div>
-                            <div className="flex items-center gap-2">
+                            <div className="flex items-center gap-2 w-full sm:w-auto">
                                 <button
                                     type="button"
                                     onClick={handleGenerate}
                                     disabled={loadingGeneration || selectedIndices.size === 0 || tcdSuggestions.length === 0}
-                                    className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50 transition-colors shadow-sm"
+                                    className="flex-1 sm:flex-none justify-center items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50 transition-colors shadow-sm flex"
                                 >
                                     {loadingGeneration ? <Loader2 className="w-4 h-4 animate-spin" /> : <Play className="w-4 h-4" />}
                                     Generate Selected
@@ -187,7 +187,7 @@ export const TCDModal: React.FC = () => {
                                 <button
                                     type="button"
                                     onClick={handleSkip}
-                                    className="flex items-center gap-2 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm"
+                                    className="flex-1 sm:flex-none justify-center items-center gap-2 bg-white hover:bg-gray-100 border border-gray-300 text-gray-700 font-semibold px-4 py-2 rounded-lg transition-colors shadow-sm flex"
                                 >
                                     <SkipForward className="w-4 h-4" />
                                     Skip

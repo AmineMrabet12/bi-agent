@@ -281,42 +281,23 @@ export const Workflow: React.FC = () => {
   // (This allows going back from completed dashboard)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-8 pt-20 sm:pt-8 relative">
+    <div className="min-h-screen bg-gradient-to-br from-purple-600 via-blue-600 to-indigo-700 p-8 pt-32 sm:pt-28 md:pt-16 lg:pt-8 relative">
       <div className="max-w-7xl mx-auto">
 
-        {/* Agent Power Button */}
+        {/* Responsive Agent Power Button */}
         {steps[0].status === 'completed' && (() => {
           const isIntroOpen = !hasSeenAgentPowerIntro;
           return (
-            <div className={`absolute top-6 left-6 hidden sm:block transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-10'}`}>
+            <div className={`absolute top-4 left-4 sm:top-6 sm:left-6 transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-10'}`}>
               <button
                 onClick={executeAgentPower}
                 className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 hover:from-teal-300 hover:to-emerald-400 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
-                  ? 'px-6 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
-                  : 'px-5 py-2.5 rounded-full hover:-translate-y-0.5'
+                  ? 'px-5 py-2.5 md:px-6 md:py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
+                  : 'px-4 py-2 md:px-5 md:py-2.5 rounded-full hover:-translate-y-0.5'
                   }`}
               >
                 <Zap className={`w-5 h-5 ${isIntroOpen ? '' : 'group-hover:animate-pulse'}`} />
-                <span>Agent Power</span>
-              </button>
-            </div>
-          );
-        })()}
-
-        {/* Mobile Agent Power Button */}
-        {steps[0].status === 'completed' && (() => {
-          const isIntroOpen = !hasSeenAgentPowerIntro;
-          return (
-            <div className={`absolute top-24 left-1/2 -translate-x-1/2 sm:hidden transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-10'}`}>
-              <button
-                onClick={executeAgentPower}
-                className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
-                  ? 'px-8 py-3 rounded-2xl ring-4 ring-emerald-400 ring-offset-4 ring-offset-purple-600 scale-105 animate-pulse'
-                  : 'px-6 py-2 rounded-full'
-                  }`}
-              >
-                <Zap className="w-5 h-5" />
-                <span>Agent Power</span>
+                <span className="text-sm md:text-base hidden sm:inline">Agent Power</span>
               </button>
             </div>
           );
