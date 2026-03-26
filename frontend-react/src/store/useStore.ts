@@ -34,6 +34,7 @@ export interface AppState {
   dataSummary: any | null; // Summary data from upload (single table)
   sampleData: any[] | null; // First 5 rows (single table upload)
   fullTableData: any[] | null; // Full dataset when user clicks "Load all data"
+  dataDictionary: { overall_description: string; column_descriptions: Record<string, string> } | null;
   tablesData: Record<string, any> | null; // Tables data with summaries + sample_data (multi-table)
   cleanedDataSummary: any | null;
   cleanedTablesData: Record<string, any> | null;
@@ -69,6 +70,7 @@ export interface AppState {
   setDataSummary: (summary: any) => void;
   setSampleData: (rows: any[] | null) => void;
   setFullTableData: (rows: any[] | null) => void;
+  setDataDictionary: (dict: { overall_description: string; column_descriptions: Record<string, string> } | null) => void;
   setCleanedDataSummary: (summary: any) => void;
   setTablesData: (tables: Record<string, any> | null) => void;
   setCleanedTablesData: (tables: Record<string, any> | null) => void;
@@ -92,6 +94,8 @@ export interface AppState {
   setIsSaveModalOpen: (isOpen: boolean) => void;
   isAuthModalOpen: boolean;
   setIsAuthModalOpen: (isOpen: boolean) => void;
+  isDictionaryModalOpen: boolean;
+  setIsDictionaryModalOpen: (isOpen: boolean) => void;
 
   // Upload Overwrite Auto-Continue
   resumeUploadCallback: (() => void) | null;
@@ -108,6 +112,8 @@ export interface AppState {
   setCurrentProjectId: (id: string | null) => void;
   serializeState: () => Record<string, any>;
   restoreState: (savedState: Record<string, any>, projectId?: string) => void;
+  language: string;
+  setLanguage: (lang: string) => void;
 }
 
 const initialSteps: PipelineStep[] = [
@@ -135,6 +141,7 @@ export const useStore = create<AppState>()(
       dataSummary: null,
       sampleData: null,
       fullTableData: null,
+      dataDictionary: null,
       cleanedDataSummary: null,
       tablesData: null,
       cleanedTablesData: null,
@@ -159,15 +166,20 @@ export const useStore = create<AppState>()(
       currentProjectId: null,
       isSaveModalOpen: false,
       isAuthModalOpen: false,
+      isDictionaryModalOpen: false,
       resumeUploadCallback: null,
       hasSeenAgentPowerIntro: false,
 
       setIsSaveModalOpen: (isOpen) => set({ isSaveModalOpen: isOpen }),
       setIsAuthModalOpen: (isOpen) => set({ isAuthModalOpen: isOpen }),
+      setIsDictionaryModalOpen: (isOpen) => set({ isDictionaryModalOpen: isOpen }),
       setResumeUploadCallback: (cb) => set({ resumeUploadCallback: cb }),
       setHasSeenAgentPowerIntro: (seen) => set({ hasSeenAgentPowerIntro: seen }),
       setCurrentView: (view) => set({ currentView: view }),
       setCurrentProjectId: (id) => set({ currentProjectId: id }),
+
+      language: 'en',
+      setLanguage: (lang) => set({ language: lang }),
 
       serializeState: () => {
         const state = get();
@@ -191,6 +203,8 @@ export const useStore = create<AppState>()(
           appliedCleaningOperations: state.appliedCleaningOperations,
           currentProjectId: state.currentProjectId,
           dataSummary: state.dataSummary,
+          dataDictionary: state.dataDictionary,
+          language: state.language,
         };
       },
 
@@ -207,6 +221,7 @@ export const useStore = create<AppState>()(
           cleanedTablesData: null,
           cleanedDataSummary: null,
           appliedCleaningOperations: savedState.appliedCleaningOperations || {},
+          language: savedState.language || 'en',
         })),
 
       setAutoModelingStatus: (status) => set({ autoModelingStatus: status }),
@@ -259,6 +274,7 @@ export const useStore = create<AppState>()(
       setDataSummary: (summary) => set({ dataSummary: summary }),
       setSampleData: (rows) => set({ sampleData: rows }),
       setFullTableData: (rows) => set({ fullTableData: rows }),
+      setDataDictionary: (dict) => set({ dataDictionary: dict }),
       setCleanedDataSummary: (summary) => set({ cleanedDataSummary: summary }),
       setTablesData: (tables) => set({ tablesData: tables }),
 
@@ -322,6 +338,7 @@ export const useStore = create<AppState>()(
           dataSummary: null,
           sampleData: null,
           fullTableData: null,
+          dataDictionary: null,
           cleanedDataSummary: null,
           tablesData: null,
           cleanedTablesData: null,
@@ -341,8 +358,10 @@ export const useStore = create<AppState>()(
           currentProjectId: null,
           isSaveModalOpen: false,
           isAuthModalOpen: false,
+          isDictionaryModalOpen: false,
           resumeUploadCallback: null,
           hasSeenAgentPowerIntro: state.hasSeenAgentPowerIntro, // explicitly preserve
+          language: state.language, // preserve language on reset
         })),
     }),
     {
@@ -350,7 +369,7 @@ export const useStore = create<AppState>()(
       storage: createJSONStorage(() => idbStorage),
       partialize: (state) => {
         // Exclude ephemeral UI states or Auth objects that Supabase handles independently
-        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, resumeUploadCallback, ...persistedState } = state;
+        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, isDictionaryModalOpen, resumeUploadCallback, ...persistedState } = state;
         return persistedState;
       },
     }

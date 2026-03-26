@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { useStore } from '../store/useStore';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || '';
 
@@ -20,6 +21,15 @@ export const uploadFile = async (file: File) => {
     },
   });
 
+  return response.data;
+};
+
+export const generateDictionary = async (sessionId: string, tableName?: string) => {
+  const response = await api.post('/api/generate-dictionary', {
+    session_id: sessionId,
+    table_name: tableName,
+    language: useStore.getState().language,
+  });
   return response.data;
 };
 
@@ -81,12 +91,14 @@ export const joinTables = async (sessionId: string, joinConfig: any[], preview: 
 };
 
 // Data Analysis APIs
-export const analyzeData = async (sessionId: string, tableName?: string, useCleanedData?: boolean, userRequest?: string) => {
+export const analyzeData = async (sessionId: string, tableName?: string, useCleanedData?: boolean, userRequest?: string, dataDictionary?: any) => {
   const response = await api.post('/api/analyze', {
     session_id: sessionId,
     table_name: tableName,
     use_cleaned_data: useCleanedData || false,
     user_request: userRequest || '',
+    data_dictionary: dataDictionary,
+    language: useStore.getState().language,
   });
   return response.data;
 };
@@ -100,10 +112,12 @@ export const applyCleaning = async (sessionId: string, operations: any[], tableN
   return response.data;
 };
 
-export const getDataQuality = async (sessionId: string, tableName?: string) => {
+export const getDataQuality = async (sessionId: string, tableName?: string, dataDictionary?: any) => {
   const response = await api.post('/api/data-quality', {
     session_id: sessionId,
     table_name: tableName,
+    data_dictionary: dataDictionary,
+    language: useStore.getState().language,
   });
   return response.data;
 };
@@ -130,6 +144,7 @@ export const suggestTcd = async (sessionId: string, tableName?: string, useClean
     session_id: sessionId,
     table_name: tableName,
     use_cleaned_data: useCleanedData,
+    language: useStore.getState().language,
   });
   return response.data;
 };
@@ -140,15 +155,19 @@ export const generateTcd = async (sessionId: string, configs: any[], tableName?:
     table_name: tableName,
     configs,
     use_cleaned_data: useCleanedData,
+    language: useStore.getState().language,
   });
   return response.data;
 };
 
 // Dashboard APIs
-export const generateDashboard = async (sessionId: string, tableName?: string) => {
+export const generateDashboard = async (sessionId: string, tableName?: string, dataDictionary?: any, userRequest?: string) => {
   const response = await api.post('/api/generate-dashboard', {
     session_id: sessionId,
     table_name: tableName,
+    data_dictionary: dataDictionary,
+    user_request: userRequest || '',
+    language: useStore.getState().language,
   });
   return response.data;
 };
@@ -156,12 +175,15 @@ export const generateDashboard = async (sessionId: string, tableName?: string) =
 export const addDashboardCharts = async (
   sessionId: string,
   existingChartTitles: string[],
-  tableName?: string
+  tableName?: string,
+  dataDictionary?: any
 ) => {
   const response = await api.post('/api/add-dashboard-charts', {
     session_id: sessionId,
     table_name: tableName,
     existing_chart_titles: existingChartTitles,
+    data_dictionary: dataDictionary,
+    language: useStore.getState().language,
   });
   return response.data;
 };
@@ -171,7 +193,8 @@ export const chartAction = async (
   chartIndex: number,
   action: 'regenerate' | 'fix' | 'verify' | 'custom',
   userRequest?: string,
-  tableName?: string
+  tableName?: string,
+  dataDictionary?: any
 ) => {
   const response = await api.post('/api/chart-action', {
     session_id: sessionId,
@@ -179,6 +202,8 @@ export const chartAction = async (
     chart_index: chartIndex,
     action,
     user_request: userRequest || '',
+    data_dictionary: dataDictionary,
+    language: useStore.getState().language,
   });
   return response.data;
 };
@@ -192,6 +217,7 @@ export const generateReport = async (
     charts,
     session_id: sessionId,
     table_name: tableName,
+    language: useStore.getState().language,
   });
   return response.data;
 };

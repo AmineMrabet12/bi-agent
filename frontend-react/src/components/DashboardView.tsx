@@ -96,9 +96,10 @@ const CommonContainer = ({
 );
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable, dataDictionary } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
+  const [customPrompt, setCustomPrompt] = useState("");
 
   // Use a local state for the dashboard being viewed/edited
   const [currentDashboard, setCurrentDashboard] = useState<any>(null);
@@ -148,7 +149,7 @@ export const DashboardView: React.FC = () => {
 
     setLoading(true);
     try {
-      const res = await generateDashboard(sessionId!, targetTable);
+      const res = await generateDashboard(sessionId!, targetTable, dataDictionary, customPrompt);
 
       // Update store
       setDashboard(res, targetTable);
@@ -171,7 +172,7 @@ export const DashboardView: React.FC = () => {
     try {
       const existingTitles = currentDashboard.charts.map((c: any) => c.title || '');
       const tableName = isMultiTable ? (selectedTable || undefined) : undefined;
-      const res = await addDashboardCharts(sessionId, existingTitles, tableName);
+      const res = await addDashboardCharts(sessionId, existingTitles, tableName, dataDictionary);
 
       if (res.charts?.length) {
         const updatedDashboard = { ...currentDashboard, charts: [...currentDashboard.charts, ...res.charts] };
@@ -357,6 +358,16 @@ export const DashboardView: React.FC = () => {
                   </select>
                 </div>
               )}
+
+              <div className="w-full text-left">
+                <label className="block text-sm font-medium text-gray-700 mb-1">Custom Requirements (Optional)</label>
+                <textarea
+                  value={customPrompt}
+                  onChange={(e) => setCustomPrompt(e.target.value)}
+                  placeholder="E.g., Focus on revenue trends and highlight the lowest performing regions."
+                  className="w-full px-4 py-3 border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-blue-500 bg-white text-gray-700 resize-none h-24"
+                />
+              </div>
 
               <button
                 onClick={handleGenerateDashboard}

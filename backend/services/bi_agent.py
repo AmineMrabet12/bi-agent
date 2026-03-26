@@ -36,7 +36,7 @@ class BIAgent:
         except Exception as e:
             raise Exception(f"Gemini API Error: {str(e)}")
 
-    def analyze_data(self, data_summary: Dict[str, Any], sample_data: str, user_request: str = "", is_cleaned_data: bool = False) -> Dict[str, Any]:
+    def analyze_data(self, data_summary: Dict[str, Any], sample_data: str, user_request: str = "", is_cleaned_data: bool = False, data_dictionary: Dict[str, Any] = None, language: str = "en") -> Dict[str, Any]:
         """Analyze data and suggest cleaning operations"""
         
         user_request_section = ""
@@ -70,10 +70,19 @@ Current Data Quality Metrics:
 - Shape: {data_summary.get('shape', 'N/A')}
 """
         
+        dictionary_context = ""
+        if data_dictionary:
+            dictionary_context = f"""
+USER CONFIRMED DATA DICTIONARY:
+{json.dumps(data_dictionary, indent=2)}
+Use this context to better understand the true meaning of the columns.
+"""
+        
         prompt = f"""Analyze the following data summary and suggest data cleaning operations.
 
 {data_context}
 {cleaned_data_context}
+{dictionary_context}
 
 Data Summary:
 {json.dumps(data_summary, indent=2)}
@@ -88,6 +97,7 @@ CRITICAL RULES:
 3. Only suggest operations that address CURRENT issues visible in the data summary
 4. If analyzing cleaned data, focus on remaining issues or new opportunities, not already-fixed problems
 5. Be precise: check the actual values in the summary before suggesting operations
+6. ELIMINATE ALL MISSING VALUES: You MUST suggest `fill_missing` for EVERY column that currently has missing values. To guarantee success, aggressively use `"method": "value"` and set `"value": 0` (or `"Unknown"` for text columns) to ensure absolutely zero missing values remain.
 
 Your task:
 1. Identify CURRENT data quality issues (missing values, duplicates, outliers, inconsistencies, etc.)
@@ -113,6 +123,8 @@ Respond in JSON format with the following structure:
 Be specific and actionable. Only suggest operations that are clearly needed based on the CURRENT data summary. Do not suggest operations for issues that have already been resolved."""
 
         system_instruction = "You are an expert BI analyst specializing in data quality and cleaning."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: YOU MUST RESPOND EXCLUSIVELY IN FRENCH. TRANSLATE ALL OUTPUT, EXPLANATIONS, AND REASONING TO FRENCH."
 
         try:
             result_text = self._generate_content(system_instruction, prompt, json_mode=True)
@@ -120,14 +132,61 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         except Exception as e:
             raise Exception(f"Error in BI Agent analysis: {str(e)}")
     
-    def generate_dashboard_code(self, cleaned_data_summary: Dict[str, Any], sample_data: str, columns: List[str]) -> Dict[str, Any]:
+    def generate_data_dictionary(self, data_summary: Dict[str, Any], sample_data: str, columns: List[str], language: str = "en") -> Dict[str, Any]:
+        """Generate a data dictionary explaining the dataset and its columns."""
+        system_instruction = "You are an expert Data Analyst and Domain Expert. Your task is to infer the semantic meaning of dataset columns and provide an overall description of the dataset."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: YOU MUST RESPOND EXCLUSIVELY IN FRENCH. TRANSLATE ALL DESCRIPTIONS TO FRENCH."
+        
+        prompt = f"""Analyze the following data summary, available columns, and sample data to generate a Data Dictionary.
+        
+Data Summary:
+{json.dumps(data_summary, indent=2)}
+
+Available Columns:
+{columns}
+
+Sample Data (first 5 rows):
+{sample_data}
+
+REQUIREMENTS:
+1. Provide a concise 'overall_description' explaining what this dataset likely represents (e.g., 'E-commerce sales transactions including customer and product details').
+2. Provide a 'column_descriptions' dictionary mapping each column name to a clear, concise description of what the column likely contains, its potential unit, and context.
+
+Respond ONLY in JSON format:
+{{
+    "overall_description": "A comprehensive summary of the dataset's purpose.",
+    "column_descriptions": {{
+        "column1": "Description for column 1...",
+        "column2": "Description for column 2..."
+    }}
+}}"""
+        try:
+            result_text = self._generate_content(system_instruction, prompt, json_mode=True)
+            return json.loads(result_text)
+        except Exception as e:
+            raise Exception(f"Error generating data dictionary: {str(e)}")
+
+    def generate_dashboard_code(self, cleaned_data_summary: Dict[str, Any], sample_data: str, columns: List[str], data_dictionary: Dict[str, Any] = None, user_request: str = "", language: str = "en") -> Dict[str, Any]:
         """Generate JSON dashboard configuration based on data"""
         
         system_instruction = "You are a World-Class Data Visualization Expert. You design modern, interactive Plotly dashboards. Your code must be robust and handle data issues gracefully."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ALL TEXT VISIBLE TO THE USER MUST BE IN FRENCH. This includes 'title', 'description', axis labels, hover texts, and legends in the Plotly code."
         
+        dictionary_context = ""
+        if data_dictionary:
+            dictionary_context = f"USER CONFIRMED DATA DICTIONARY:\\n{json.dumps(data_dictionary, indent=2)}\\nUse this to understand the columns perfectly.\\n\\n"
+            
+        user_request_context = ""
+        if user_request:
+            user_request_context = f"USER SPECIFIC REQUEST:\\n{user_request}\\nEnsure the dashboard strongly caters to this request.\\n\\n"
+            
         prompt = (
             "Analyze the following data and generate a comprehensive dashboard configuration in JSON format using Plotly.\n"
             "The dashboard should contain 12-15 diverse, meaningful charts that tell a story about the data.\n\n"
+            f"{dictionary_context}"
+            f"{user_request_context}"
             "Data Summary:\n"
             f"{json.dumps(cleaned_data_summary, indent=2)}\n\n"
             "Available Columns:\n"
@@ -171,6 +230,8 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         data_summary: Dict[str, Any],
         sample_data: str,
         columns: List[str],
+        data_dictionary: Dict[str, Any] = None,
+        language: str = "en"
     ) -> Dict[str, Any]:
         """Generate JSON configuration for data quality visualizations (Plotly format)."""
         # Analyze data summary to determine which charts are relevant
@@ -215,9 +276,16 @@ Be specific and actionable. Only suggest operations that are clearly needed base
             "You design clean, professional Plotly charts. "
             "Focus on 'exec-ready' visuals: simple colors, clear titles, and no clutter. "
         )
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ALL TEXT VISIBLE TO THE USER MUST BE IN FRENCH. This includes 'title', 'description', axis labels, and generated text."
+
+        dictionary_context = ""
+        if data_dictionary:
+            dictionary_context = f"USER CONFIRMED DATA DICTIONARY:\\n{json.dumps(data_dictionary, indent=2)}\\n\\n"
 
         prompt = (
             "Generate a JSON configuration for a set of Data Quality charts using Plotly.\\n\\n"
+            f"{dictionary_context}"
             "Data Summary:\\n"
             f"{json.dumps(data_summary, indent=2)}\\n\\n"
             "Available Columns:\\n"
@@ -248,17 +316,26 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         sample_data: str,
         columns: List[str],
         existing_chart_titles: List[str],
+        data_dictionary: Dict[str, Any] = None,
+        language: str = "en"
     ) -> Dict[str, Any]:
         """Generate ADDITIONAL dashboard charts in Plotly JSON format."""
         existing_titles_str = ", ".join(f'"{t}"' for t in existing_chart_titles) if existing_chart_titles else "(none yet)"
         
         system_instruction = "You are a World-Class Data Visualization Expert. You design modern Plotly charts. You create only professional, filtered, and sorted visualizations."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ALL TEXT VISIBLE TO THE USER MUST BE IN FRENCH. This includes 'title', 'description', and chart labels in the code."
         
+        dictionary_context = ""
+        if data_dictionary:
+            dictionary_context = f"USER CONFIRMED DATA DICTIONARY:\\n{json.dumps(data_dictionary, indent=2)}\\n\\n"
+
         prompt = (
             "The user already has a dashboard with these chart titles:\\n"
             f"[{existing_titles_str}]\\n\\n"
             "Based on the same cleaned data, generate a JSON configuration for 3-5 ADDITIONAL charts that are DIFFERENT from the above.\\n"
             "Do NOT duplicate existing visualizations. Choose new angles, different dimensions, and new chart types.\\n\\n"
+            f"{dictionary_context}"
             "Data Summary:\\n"
             f"{json.dumps(cleaned_data_summary, indent=2)}\\n\\n"
             "Available Columns:\\n"
@@ -289,6 +366,8 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         chart_type: str,
         action: str,
         user_request: str = "",
+        data_dictionary: Dict[str, Any] = None,
+        language: str = "en"
     ) -> Dict[str, Any]:
         """Generate a single chart configuration in Plotly JSON format."""
         action_instructions = {
@@ -301,8 +380,13 @@ Be specific and actionable. Only suggest operations that are clearly needed base
         
         system_instruction = "You are an expert Data Visualization Engineer. You design single Plotly chart configurations. Return only JSON."
         
+        dictionary_context = ""
+        if data_dictionary:
+            dictionary_context = f"USER CONFIRMED DATA DICTIONARY:\\n{json.dumps(data_dictionary, indent=2)}\\n"
+
         prompt = f"""Generate a single Plotly chart configuration JSON object.
                     
+        {dictionary_context}
         Data Summary: {json.dumps(cleaned_data_summary)}
         Columns: {columns}
         Action: {action}
@@ -331,6 +415,7 @@ Be specific and actionable. Only suggest operations that are clearly needed base
 
         prompt = f"""Generate Python code that defines a function generate_single_chart(df) which returns ONE chart dict.
 
+{dictionary_context}
 Data Summary:
 {json.dumps(cleaned_data_summary, indent=2)}
 
@@ -358,6 +443,8 @@ CRITICAL RULES:
 Respond with VALID PYTHON CODE ONLY (no markdown)."""
 
         system_instruction = "You generate minimal, executable Python code for a single Plotly chart. You return only code, no explanation."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ALL CHART TEXT (TITLES, LABELS, LEGENDS) MUST BE WRITTEN IN FRENCH."
 
         try:
             code = self._generate_content(system_instruction, prompt)
@@ -372,7 +459,7 @@ Respond with VALID PYTHON CODE ONLY (no markdown)."""
         except Exception as e:
             raise Exception(f"Error generating single chart code: {str(e)}")
     
-    def generate_insights(self, data_summary: Dict[str, Any], charts_data: List[Dict[str, Any]]) -> List[str]:
+    def generate_insights(self, data_summary: Dict[str, Any], charts_data: List[Dict[str, Any]], language: str = "en") -> List[str]:
         """Generate insights based on data and charts"""
         
         prompt = f"""Analyze the following data and charts to generate key insights.
@@ -396,6 +483,8 @@ Respond in JSON format:
 }}"""
 
         system_instruction = "You are an expert BI analyst generating actionable business insights."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ALL INSIGHTS MUST BE WRITTEN IN FRENCH."
 
         try:
             result = self._generate_content(system_instruction, prompt, json_mode=True)
@@ -403,7 +492,7 @@ Respond in JSON format:
         except Exception as e:
             raise Exception(f"Error in insights generation: {str(e)}")
 
-    def generate_report_sections(self, charts_metadata: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def generate_report_sections(self, charts_metadata: List[Dict[str, Any]], language: str = "en") -> Dict[str, Any]:
         """Generate analysis, insights, and explanations for each chart for the report view."""
         if not charts_metadata:
             return {}
@@ -446,6 +535,8 @@ Respond in JSON format ONLY:
 """
 
         system_instruction = "You are an expert BI analyst writing clear, actionable report sections for each chart. Return only valid JSON."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ENTIRE REPORT MUST BE WRITTEN IN FRENCH."
 
         try:
             result = self._generate_content(system_instruction, prompt, json_mode=True)
@@ -528,7 +619,7 @@ Example Output:
             print(f"Error suggesting star schema: {str(e)}")
             return {"fact_tables": [], "dimension_tables": [], "reasoning": "Failed to generate schema suggestion."}
 
-    def suggest_tcd(self, data_summary: Dict[str, Any], columns: List[str]) -> List[Dict[str, Any]]:
+    def suggest_tcd(self, data_summary: Dict[str, Any], columns: List[str], language: str = "en") -> List[Dict[str, Any]]:
         """Suggest Pivot Table (TCD) configurations based on data summary."""
         
         prompt = f"""Analyze the following data summary and columns to suggest 3-5 useful Pivot Table (Tableau Croisé Dynamique) configurations.
@@ -566,6 +657,8 @@ Example Output:
 """
         
         system_instruction = "You are an expert Data Analyst specializing in creating insightful Pivot Tables."
+        if language == "fr":
+            system_instruction += "\n\nCRITICAL MULTILINGUAL INSTRUCTION: ALL SUGGESTIONS, TITLES, AND DESCRIPTIONS MUST BE WRITTEN IN FRENCH."
 
         try:
             result_text = self._generate_content(system_instruction, prompt, json_mode=True)

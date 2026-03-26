@@ -447,18 +447,28 @@ class DataProcessor:
                 method = params.get("method", "mean")
                 for col in columns:
                     if col in cleaned_df.columns:
-                        if method == "mean" and cleaned_df[col].dtype in [np.number]:
+                        is_numeric = pd.api.types.is_numeric_dtype(cleaned_df[col])
+                        
+                        if method == "mean" and is_numeric:
                             cleaned_df[col].fillna(cleaned_df[col].mean(), inplace=True)
-                        elif method == "median" and cleaned_df[col].dtype in [np.number]:
+                        elif method == "median" and is_numeric:
                             cleaned_df[col].fillna(cleaned_df[col].median(), inplace=True)
                         elif method == "mode":
-                            cleaned_df[col].fillna(cleaned_df[col].mode()[0] if len(cleaned_df[col].mode()) > 0 else None, inplace=True)
+                            mode_vals = cleaned_df[col].mode()
+                            cleaned_df[col].fillna(mode_vals[0] if len(mode_vals) > 0 else None, inplace=True)
                         elif method == "forward_fill":
                             cleaned_df[col].fillna(method='ffill', inplace=True)
                         elif method == "backward_fill":
                             cleaned_df[col].fillna(method='bfill', inplace=True)
+                        elif method == "value":
+                            val = params.get("value")
+                            if val is None or val == "":
+                                val = 0 if is_numeric else "Unknown"
+                            cleaned_df[col].fillna(val, inplace=True)
                         else:
-                            cleaned_df[col].fillna(params.get("value", ""), inplace=True)
+                            # Fallback if method is unknown or type mismatch (e.g. mean on text)
+                            val = 0 if is_numeric else "Unknown"
+                            cleaned_df[col].fillna(val, inplace=True)
             
             elif op_type == "remove_outliers":
                 for col in columns:

@@ -2,6 +2,7 @@ import React from 'react';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Circle, Loader2, AlertCircle, SkipForward, Database, GitBranch, Sparkles, BarChart3, FileText, Activity, TableProperties } from 'lucide-react';
 import { PipelineStep } from '../store/useStore';
+import { useTranslation } from 'react-i18next';
 
 interface WorkflowBoxProps {
   step: PipelineStep;
@@ -61,9 +62,23 @@ const statusConfig = {
 };
 
 export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, isActive }) => {
+  const { t } = useTranslation();
   const config = statusConfig[step.status];
   const Icon = icons[step.id as keyof typeof icons] || Circle;
   const StatusIcon = config.icon;
+
+  const getStepKey = (id: string) => {
+    switch (id) {
+      case 'upload': return 'stepUpload';
+      case 'modeling': return 'stepModeling';
+      case 'data_quality': return 'stepDataQuality';
+      case 'cleaning': return 'stepCleanData';
+      case 'tcd': return 'stepPivotTables';
+      case 'dashboard': return 'stepDashboard';
+      case 'report': return 'stepReport';
+      default: return id;
+    }
+  };
 
   return (
     <motion.div
@@ -99,7 +114,7 @@ export const WorkflowBox: React.FC<WorkflowBoxProps> = ({ step, index, onClick, 
         <Icon className="w-8 h-8 sm:w-10 sm:h-10 md:w-12 md:h-12 text-gray-700 flex-shrink-0" />
 
         {/* Step Name */}
-        <h3 className="text-xs sm:text-sm md:text-base font-semibold text-gray-800 text-center leading-tight line-clamp-2">{step.name}</h3>
+        <h3 className="text-xs sm:text-sm md:text-base font-semibold text-gray-800 text-center leading-tight line-clamp-2">{t(getStepKey(step.id))}</h3>
 
         {/* Status Text */}
         <p className="text-[10px] sm:text-xs text-gray-600 capitalize truncate w-full text-center">{step.status.replace('_', ' ')}</p>

@@ -107,6 +107,36 @@ async def upload_file(file: UploadFile = File(...)):
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Error processing file: {str(e)}")
 
+@app.post("/api/generate-dictionary")
+async def generate_dictionary(request: Dict[str, Any]):
+    """Generate a data dictionary for a dataset"""
+    try:
+        session_id = request.get("session_id")
+        table_name = request.get("table_name")
+        language = request.get("language", "en")
+        
+        if not session_id:
+            raise HTTPException(status_code=400, detail="session_id is required")
+            
+        df, is_multi_table = _get_df_from_session(session_id, table_name, data_storage, cleaned_data_storage, use_cleaned=False)
+        
+        if df.empty:
+            raise HTTPException(status_code=400, detail="DataFrame is empty")
+            
+        summary = data_processor.get_data_summary(df)
+        sample_data = df.head(5).to_string()
+        columns = list(df.columns)
+        
+        dictionary = bi_agent.generate_data_dictionary(summary, sample_data, columns, language=language)
+        
+        return dictionary
+    except HTTPException:
+        raise
+    except Exception as e:
+        import traceback
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"Error generating dictionary: {str(e)}")
+
 @app.post("/api/analyze")
 async def analyze_data(request: Dict[str, Any]):
     """Analyze data and propose cleaning operations"""
@@ -115,6 +145,8 @@ async def analyze_data(request: Dict[str, Any]):
         table_name = request.get("table_name")  # For multi-table sessions
         use_cleaned_data = request.get("use_cleaned_data", False)  # Whether to analyze cleaned data
         user_request = request.get("user_request", "")  # Custom user request
+        data_dictionary = request.get("data_dictionary")  # Optional user-confirmed metadata
+        language = request.get("language", "en")
         
         if not session_id or session_id not in data_storage:
             raise HTTPException(status_code=404, detail="Session not found")
@@ -185,7 +217,7 @@ async def analyze_data(request: Dict[str, Any]):
         
         # Analyze with BI Agent (pass user_request and is_cleaned_data flag if provided)
         try:
-            analysis = bi_agent.analyze_data(summary, sample_data, user_request=user_request, is_cleaned_data=use_cleaned_data)
+            analysis = bi_agent.analyze_data(summary, sample_data, user_request=user_request, is_cleaned_data=use_cleaned_data, data_dictionary=data_dictionary, language=language)
         except Exception as e:
             print(f"ERROR: BI Agent analysis failed: {str(e)}")
             import traceback
@@ -326,6 +358,8 @@ async def get_data_quality(request: Dict[str, Any]):
     try:
         session_id = request.get("session_id")
         table_name = request.get("table_name")
+        data_dictionary = request.get("data_dictionary")
+        language = request.get("language", "en")
 
         if not session_id:
             raise HTTPException(status_code=400, detail="session_id is required")
@@ -341,7 +375,7 @@ async def get_data_quality(request: Dict[str, Any]):
         sample_data = df.head(5).to_string()
         columns = list(df.columns)
 
-        agent_config_result = bi_agent.generate_data_quality_code(summary, sample_data, columns)
+        agent_config_result = bi_agent.generate_data_quality_code(summary, sample_data, columns, data_dictionary=data_dictionary, language=language)
         processed_result = dashboard_generator.process_dashboard_config(df, agent_config_result)
         charts = processed_result.get("charts", [])
         
@@ -401,6 +435,9 @@ async def generate_dashboard(request: Dict[str, Any]):
     try:
         session_id = request.get("session_id")
         table_name = request.get("table_name")  # For multi-table sessions
+        data_dictionary = request.get("data_dictionary")
+        user_request = request.get("user_request", "")
+        language = request.get("language", "en")
         
         if not session_id:
             raise HTTPException(status_code=400, detail="Session ID is required")
@@ -476,7 +513,7 @@ async def generate_dashboard(request: Dict[str, Any]):
         
         # Generate dashboard code with BI Agent
         try:
-            agent_code_result = bi_agent.generate_dashboard_code(cleaned_summary, sample_data, columns)
+            agent_code_result = bi_agent.generate_dashboard_code(cleaned_summary, sample_data, columns, data_dictionary=data_dictionary, user_request=user_request, language=language)
         except Exception as e:
             raise HTTPException(
                 status_code=500, 
@@ -500,7 +537,7 @@ async def generate_dashboard(request: Dict[str, Any]):
         try:
             # Create simplified chart metadata for insights generation
             charts_meta = [{"type": c.get("type", "unknown"), "title": c.get("title", "Untitled"), "description": c.get("description", "")} for c in charts]
-            insights = bi_agent.generate_insights(cleaned_summary, charts_meta)
+            insights = bi_agent.generate_insights(cleaned_summary, charts_meta, language=language)
         except Exception as e:
             # If insights generation fails, continue with empty insights
             print(f"Warning: Insights generation failed: {str(e)}")
@@ -541,6 +578,8 @@ async def add_dashboard_charts(request: Dict[str, Any]):
         session_id = request.get("session_id")
         table_name = request.get("table_name")
         existing_chart_titles = request.get("existing_chart_titles") or []
+        data_dictionary = request.get("data_dictionary")
+        language = request.get("language", "en")
 
         if not session_id:
             raise HTTPException(status_code=400, detail="session_id is required")
@@ -563,7 +602,7 @@ async def add_dashboard_charts(request: Dict[str, Any]):
         columns = list(df.columns)
 
         agent_config = bi_agent.generate_more_dashboard_code(
-            cleaned_summary, sample_data, columns, existing_chart_titles
+            cleaned_summary, sample_data, columns, existing_chart_titles, data_dictionary=data_dictionary, language=language
         )
         result = dashboard_generator.process_dashboard_config(df, agent_config)
 
@@ -604,6 +643,8 @@ async def chart_action(request: Dict[str, Any]):
         chart_index = request.get("chart_index", 0)
         action = request.get("action", "regenerate")  # regenerate | fix | verify | custom
         user_request = request.get("user_request", "")
+        data_dictionary = request.get("data_dictionary")
+        language = request.get("language", "en")
 
         if not session_id:
             raise HTTPException(status_code=400, detail="session_id is required")
@@ -650,7 +691,7 @@ async def chart_action(request: Dict[str, Any]):
 
         chart_config = bi_agent.generate_single_chart_code(
             cleaned_summary, sample_data, columns,
-            chart_title, chart_type, action, user_request
+            chart_title, chart_type, action, user_request, data_dictionary=data_dictionary, language=language
         )
         
         # Execute data_code to get actual data
@@ -681,6 +722,7 @@ async def generate_report(request: Dict[str, Any]):
             # Fallback: get dashboard from backend store if session_id provided
             session_id = request.get("session_id")
             table_name = request.get("table_name")
+            language = request.get("language", "en")
             if session_id:
                 session_data = data_storage.get(session_id, {})
                 is_multi_table = session_data.get("is_multi_table", False)
@@ -691,7 +733,8 @@ async def generate_report(request: Dict[str, Any]):
                     charts_metadata = [{"title": c.get("title", "Chart"), "type": c.get("type", "bar")} for c in charts]
             if not charts_metadata:
                 raise HTTPException(status_code=400, detail="No charts provided and no dashboard found.")
-        sections = bi_agent.generate_report_sections(charts_metadata)
+        language = request.get("language", "en")
+        sections = bi_agent.generate_report_sections(charts_metadata, language=language)
         return sections
     except HTTPException:
         raise

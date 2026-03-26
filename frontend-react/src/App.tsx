@@ -8,10 +8,19 @@ import { useStore } from './store/useStore';
 import { UserMenu } from './components/UserMenu';
 import { GalleryView } from './components/GalleryView';
 import { GuidedTour } from './components/GuidedTour';
+import { DataDictionaryModal } from './components/DataDictionaryModal';
 import { Session, AuthChangeEvent } from '@supabase/supabase-js';
+import { useTranslation } from 'react-i18next';
 
 function App() {
-  const { setUser, setSession, currentView } = useStore();
+  const { setUser, setSession, currentView, currentStep, language } = useStore();
+  const { i18n } = useTranslation();
+
+  useEffect(() => {
+    if (i18n.language !== language) {
+      i18n.changeLanguage(language);
+    }
+  }, [language, i18n]);
 
   useEffect(() => {
     // Check active sessions and sets the user
@@ -72,6 +81,7 @@ function App() {
         {currentView === 'gallery' ? <GalleryView /> : <Workflow />}
         <ErrorPopup />
         <GuidedTour />
+        <DataDictionaryModal />
         <Toaster
           position="bottom-right"
           toastOptions={{
@@ -103,6 +113,17 @@ function App() {
           }}
         />
         <Analytics />
+
+        {/* Top-left logo, resizable based on screen size. Hidden on dashboard/report interfaces. */}
+        {(currentView === 'workflow' && currentStep !== 5 && currentStep !== 6) && (
+          <div className="fixed top-4 left-4 sm:top-6 sm:left-6 z-40">
+            <img
+              src="/logo.png"
+              alt="Logo"
+              className="w-24 sm:w-32 md:w-40 lg:w-48 xl:w-56 h-auto object-contain transition-all duration-300 pointer-events-none"
+            />
+          </div>
+        )}
 
         {/* Absolute positioning to place it on top of every page layout */}
         <div className="fixed top-4 right-4 sm:top-6 sm:right-6 z-40">

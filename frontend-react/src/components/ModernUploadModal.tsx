@@ -120,6 +120,10 @@ export const ModernUploadModal: React.FC = () => {
             // --- End Auto-Appy Cloud Cleaning Rules ---
 
             toast.success('Upload complete!');
+
+            if (!result.is_multi_table) {
+                useStore.getState().setIsDictionaryModalOpen(true);
+            }
             setTimeout(() => setCurrentStep(-1), 500); // Slight delay for animation
         } catch (error: any) {
             clearInterval(interval);
@@ -209,6 +213,7 @@ export const ModernUploadModal: React.FC = () => {
                 if ((result.table_names || []).length < 2) updateStepStatus('modeling', 'skipped');
             } else {
                 updateStepStatus('modeling', 'skipped');
+                useStore.getState().setIsDictionaryModalOpen(true);
             }
 
             toast.success('Tables imported successfully!');

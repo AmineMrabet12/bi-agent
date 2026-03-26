@@ -15,8 +15,10 @@ import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Dat
 import { ErrorBoundary } from './ErrorBoundary';
 import { AgentPowerModal } from './AgentPowerModal';
 import { AgentPowerIntroModal } from './AgentPowerIntroModal';
+import { useTranslation } from 'react-i18next';
 
 export const Workflow: React.FC = () => {
+  const { t } = useTranslation();
   const { steps, currentStep, setCurrentStep, setErrorPopup, dataSummary, sampleData, fullTableData, setFullTableData, cleanedDataSummary, tablesData, cleanedTablesData, isMultiTable, selectedTable, tableNames, sessionId, hasSeenAgentPowerIntro } = useStore();
   const [showFirst5Rows, setShowFirst5Rows] = useState(false);
   const [showLoadConfirm, setShowLoadConfirm] = useState(false);
@@ -288,7 +290,7 @@ export const Workflow: React.FC = () => {
         {steps[0].status === 'completed' && (() => {
           const isIntroOpen = !hasSeenAgentPowerIntro;
           return (
-            <div className={`absolute top-4 left-4 sm:top-6 sm:left-6 transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-10'}`}>
+            <div className={`fixed bottom-8 left-1/2 -translate-x-1/2 sm:bottom-10 transition-all duration-500 ${isIntroOpen ? 'z-[201]' : 'z-40'}`}>
               <button
                 onClick={executeAgentPower}
                 className={`group flex items-center gap-2 bg-gradient-to-r from-teal-400 to-emerald-500 hover:from-teal-300 hover:to-emerald-400 text-white font-bold shadow-lg shadow-emerald-500/30 transition-all ${isIntroOpen
@@ -297,15 +299,15 @@ export const Workflow: React.FC = () => {
                   }`}
               >
                 <Zap className={`w-5 h-5 ${isIntroOpen ? '' : 'group-hover:animate-pulse'}`} />
-                <span className="text-sm md:text-base hidden sm:inline">Agent Power</span>
+                <span className="text-sm md:text-base hidden sm:inline">{t('agentPower')}</span>
               </button>
             </div>
           );
         })()}
 
         <div className="text-center mb-12 px-16 sm:px-0">
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-white mb-4">BI Agent Pipeline</h1>
-          <p className="text-base sm:text-xl text-blue-100">Transform your data into actionable insights</p>
+          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-bold text-white mb-4">{t('pipelineTitle')}</h1>
+          <p className="text-base sm:text-xl text-blue-100">{t('pipelineSubtitle')}</p>
         </div>
 
         <div className="relative mb-12 group">
@@ -384,7 +386,7 @@ export const Workflow: React.FC = () => {
               >
                 <span className="flex items-center gap-2 text-white font-semibold">
                   <Table2 className="w-5 h-5" />
-                  First 5 rows{fullTableData?.length ? ` (${fullTableData.length} total loaded)` : ''}
+                  {t('showFirst5')} {fullTableData?.length ? ` (${fullTableData.length} total loaded)` : ''}
                 </span>
                 <span className="text-white/80 text-sm">
                   {showFirst5Rows ? (
@@ -459,7 +461,7 @@ export const Workflow: React.FC = () => {
                             className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50"
                           >
                             {loadingMeta ? <Loader2 className="w-4 h-4 animate-spin" /> : <Database className="w-4 h-4" />}
-                            Load all data
+                            {t('loadAllData')}
                           </button>
                         ) : (
                           <button
@@ -467,7 +469,7 @@ export const Workflow: React.FC = () => {
                             onClick={() => { setFullTableData(null); setCurrentPage(1); }}
                             className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-3 py-2 text-sm font-medium transition-colors"
                           >
-                            Show first 5 rows only
+                            {t('showFirst5')}
                           </button>
                         )}
                       </div>
@@ -522,7 +524,7 @@ export const Workflow: React.FC = () => {
             isMultiTable={isMultiTable}
             tableName={selectedTable || undefined}
             tablesData={tablesData || undefined}
-            title="Original Data Summary"
+            title={t('originalDataSummary')}
           />
         )}
 
@@ -540,7 +542,7 @@ export const Workflow: React.FC = () => {
                 isMultiTable={isMultiTable}
                 tableName={selectedTable || undefined}
                 tablesData={cleanedTablesData || undefined}
-                title="Cleaned Data Summary"
+                title={t('cleanedDataSummary')}
                 isCleaned={true}
                 onReanalyze={() => setCurrentStep(3)}
               />
