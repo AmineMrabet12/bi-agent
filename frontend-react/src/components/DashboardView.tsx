@@ -96,10 +96,11 @@ const CommonContainer = ({
 );
 
 export const DashboardView: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable, dataDictionary } = useStore();
+  const { sessionId, tableNames, isMultiTable, selectedTable, dashboards, dashboard: legacyDashboard, setDashboard, updateStepStatus, setCurrentStep, setErrorPopup, setSelectedTable, dataDictionary } = useStore();
   const [loading, setLoading] = useState(false);
   const [loadingMoreCharts, setLoadingMoreCharts] = useState(false);
   const [customPrompt, setCustomPrompt] = useState("");
+  const [isRegenerating, setIsRegenerating] = useState(false);
 
   // Use a local state for the dashboard being viewed/edited
   const [currentDashboard, setCurrentDashboard] = useState<any>(null);
@@ -116,6 +117,9 @@ export const DashboardView: React.FC = () => {
       } else if (Object.keys(dashboards).length > 0) {
         // Fallback for single table if 'default' key isn't explicitly used
         setCurrentDashboard(Object.values(dashboards)[0]);
+      } else if (legacyDashboard) {
+        // Fallback for VERY old projects saved before the `dashboards` map existed
+        setCurrentDashboard(legacyDashboard);
       } else {
         setCurrentDashboard(null);
       }
@@ -123,7 +127,7 @@ export const DashboardView: React.FC = () => {
       // No dashboard found for current selection
       setCurrentDashboard(null);
     }
-  }, [selectedTable, dashboards, isMultiTable]);
+  }, [selectedTable, dashboards, isMultiTable, legacyDashboard]);
 
   // Ensure a table is selected in multi-table mode
   useEffect(() => {
@@ -153,6 +157,8 @@ export const DashboardView: React.FC = () => {
 
       // Update store
       setDashboard(res, targetTable);
+      setIsRegenerating(false); // Go back to viewing dashboard
+      setCustomPrompt(""); // Clear the prompt for the next generation
       // Local state update happens via useEffect when 'dashboards' changes in store
 
       updateStepStatus('dashboard', 'completed');
@@ -328,7 +334,7 @@ export const DashboardView: React.FC = () => {
     }
   });
 
-  if (!currentDashboard) {
+  if (!currentDashboard || isRegenerating) {
     return (
       <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
         <div className="text-center max-w-lg">
@@ -375,17 +381,29 @@ export const DashboardView: React.FC = () => {
                 className="w-full bg-blue-600 text-white px-6 py-3 rounded-xl font-semibold hover:bg-blue-700 transition-colors shadow-lg hover:shadow-blue-500/25 flex items-center justify-center gap-2"
               >
                 {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <TrendingUp className="w-5 h-5" />}
-                Generate Dashboard
+                {isRegenerating ? "Regenerate Dashboard" : "Generate Dashboard"}
               </button>
+
+              {isRegenerating && (
+                <button
+                  onClick={() => setIsRegenerating(false)}
+                  disabled={loading}
+                  className="w-full bg-gray-200 text-gray-800 px-6 py-3 rounded-xl font-semibold hover:bg-gray-300 transition-colors shadow-sm mt-2"
+                >
+                  Cancel
+                </button>
+              )}
             </div>
 
-            <button
-              onClick={() => setCurrentStep(-1)}
-              className="text-gray-500 hover:text-gray-700 font-medium flex items-center gap-2 mx-auto mt-6 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              Back to Workflow
-            </button>
+            {!isRegenerating && (
+              <button
+                onClick={() => setCurrentStep(-1)}
+                className="text-gray-500 hover:text-gray-700 font-medium flex items-center gap-2 mx-auto mt-6 transition-colors"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                Back to Workflow
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -426,7 +444,7 @@ export const DashboardView: React.FC = () => {
             )}
 
             <button
-              onClick={handleGenerateDashboard}
+              onClick={() => setIsRegenerating(true)}
               className="bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 px-4 py-2 rounded-lg text-sm font-medium transition-colors flex items-center gap-2"
             >
               <RefreshCw className="w-4 h-4" />

@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabase';
 import { useStore } from '../store/useStore';
-import { FolderGit2, Trash2, ArrowRight, Loader2 } from 'lucide-react';
+import { FolderGit2, Trash2, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export const GalleryView: React.FC = () => {
@@ -72,6 +72,18 @@ export const GalleryView: React.FC = () => {
                     <div>
                         <h1 className="text-3xl font-bold text-gray-900">Project Gallery</h1>
                         <p className="text-gray-500 mt-1">Pick up right where you left off</p>
+                    </div>
+                </div>
+
+                <div className="mb-8 p-4 bg-blue-50/50 rounded-xl border border-blue-100 flex items-start gap-3">
+                    <AlertCircle className="w-5 h-5 text-blue-500 mt-0.5 flex-shrink-0" />
+                    <div>
+                        <p className="text-sm text-blue-800 mb-1.5 leading-relaxed">
+                            <strong>Note:</strong> When loading a saved project, you must <strong>re-upload your data</strong> in the first step of the workflow. Without the data file, you will face issues and the AI agent won't be able to process new tasks.
+                        </p>
+                        <p className="text-xs italic text-blue-600">
+                            Because of security issues, we do not store, or see your data.
+                        </p>
                     </div>
                 </div>
 
