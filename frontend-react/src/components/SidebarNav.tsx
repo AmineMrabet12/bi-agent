@@ -90,7 +90,7 @@ export const SidebarNav: React.FC = () => {
         </button>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3 py-4">
+      <nav data-tour="pipeline" className="flex-1 overflow-y-auto px-3 py-4">
         <p className="eyebrow px-2.5 pb-2">Pipeline</p>
         {steps.map((step, index) => {
           const Icon = stepIcons[step.id] || Database;
@@ -105,6 +105,7 @@ export const SidebarNav: React.FC = () => {
           return (
             <button
               key={step.id}
+              data-tour={`step-${step.id}`}
               onClick={() => !locked && handleStepClick(index)}
               aria-current={active ? 'page' : undefined}
               disabled={locked}

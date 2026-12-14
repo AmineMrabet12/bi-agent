@@ -234,7 +234,7 @@ export const Workflow: React.FC = () => {
                     Upload a CSV or Excel file, or connect a SQL database. Claude profiles, cleans and models your data, then designs the dashboard and report.
                   </p>
                   <div className="mt-8 flex flex-wrap gap-2">
-                    <button onClick={() => setCurrentStep(0)} className="btn btn-accent btn-lg">
+                    <button data-tour="import-data" onClick={() => setCurrentStep(0)} className="btn btn-accent btn-lg">
                       <UploadIcon className="h-4 w-4" /> Import data
                     </button>
                   </div>
@@ -263,6 +263,7 @@ export const Workflow: React.FC = () => {
                     {steps.map((step, index) => (
                       <button
                         key={step.id}
+                        data-tour={`card-${step.id}`}
                         onClick={() => setCurrentStep(index)}
                         className="card card-hover px-3 py-2.5 text-left"
                       >
@@ -277,7 +278,7 @@ export const Workflow: React.FC = () => {
 
                   {/* Agent Power card */}
                   {steps[0].status === 'completed' && (
-                    <div className={`card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between ${!hasSeenAgentPowerIntro ? 'ring-2 ring-accent-400' : ''}`}>
+                    <div data-tour="agent-power" className={`card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between ${!hasSeenAgentPowerIntro ? 'ring-2 ring-accent-400' : ''}`}>
                       <div className="flex items-start gap-3">
                         <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-600">
                           <Zap className="h-4 w-4" />

@@ -9,6 +9,7 @@ import { AuthModal } from './AuthModal';
 import { AuthPromptModal } from './AuthPromptModal';
 import { PlansModal } from './PlansModal';
 import { Modal } from './Modal';
+import { restartTour } from './GuidedTour';
 
 const Item: React.FC<{ icon: React.ElementType; onClick: () => void; danger?: boolean; children: React.ReactNode }> = ({
   icon: Icon, onClick, danger, children,
@@ -118,8 +119,8 @@ export const UserMenu: React.FC = () => {
           <Item
             icon={Map}
             onClick={() => {
-              localStorage.removeItem('agentbi_tour_seen');
-              window.location.reload();
+              setOpen(false);
+              restartTour();
             }}
           >
             {t('restartGuidedTour')}
