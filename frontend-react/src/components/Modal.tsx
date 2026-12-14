@@ -2,6 +2,7 @@ import React, { useEffect } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X } from 'lucide-react';
 import { useLayoutContext } from '../contexts/LayoutContext';
+import { Portal } from './Portal';
 
 interface ModalProps {
   isOpen: boolean;
@@ -46,6 +47,7 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
   }
 
   return (
+    <Portal>
     <AnimatePresence>
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -78,5 +80,6 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
         </div>
       )}
     </AnimatePresence>
+    </Portal>
   );
 };

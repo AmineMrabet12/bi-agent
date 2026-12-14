@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { createProject, errorMessage, updateProject } from '../services/api';
 import { useStore } from '../store/useStore';
 import { Save, Loader2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -10,35 +10,15 @@ interface Props {
 }
 
 export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
-    const { user, serializeState, currentProjectId, setCurrentProjectId, setCurrentProjectName, bumpProjects, reset, resumeUploadCallback, setResumeUploadCallback, setCurrentStep } = useStore();
+    const { user, serializeState, currentProjectId, currentProjectName, setCurrentProjectId, setCurrentProjectName, bumpProjects, reset, resumeUploadCallback, setResumeUploadCallback, setCurrentStep } = useStore();
     const [projectName, setProjectName] = useState('');
     const [saving, setSaving] = useState(false);
-    const [fetchingName, setFetchingName] = useState(false);
+    const fetchingName = false;
 
     React.useEffect(() => {
-        if (isOpen && currentProjectId) {
-            const fetchName = async () => {
-                setFetchingName(true);
-                try {
-                    const { data, error } = await supabase
-                        .from('projects')
-                        .select('name')
-                        .eq('id', currentProjectId)
-                        .single();
-                    if (!error && data) {
-                        setProjectName(data.name);
-                    }
-                } catch (e) {
-                    console.error("Failed to fetch project name", e);
-                } finally {
-                    setFetchingName(false);
-                }
-            };
-            fetchName();
-        } else if (!isOpen) {
-            setProjectName(''); // Reset when closed
-        }
-    }, [isOpen, currentProjectId]);
+        // Pre-fill with the current project's name when updating it.
+        setProjectName(isOpen && currentProjectId ? currentProjectName || '' : '');
+    }, [isOpen, currentProjectId, currentProjectName]);
 
     if (!isOpen || !user) return null;
 
@@ -52,31 +32,14 @@ export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
             if (currentProjectId) {
                 // Update existing project
-                const { error } = await supabase.from('projects')
-                    .update({
-                        name: projectName,
-                        state: stateSnapshot,
-                        updated_at: new Date().toISOString()
-                    })
-                    .eq('id', currentProjectId);
-
-                if (error) throw error;
+                await updateProject(currentProjectId, { name: projectName.trim(), state: stateSnapshot });
                 setCurrentProjectName(projectName.trim());
                 bumpProjects();
                 toast.success('Project updated');
             } else {
                 // Insert new project
-                const { data, error } = await supabase.from('projects')
-                    .insert({
-                        user_id: user.id,
-                        name: projectName,
-                        state: stateSnapshot
-                    })
-                    .select('id')
-                    .single();
-
-                if (error) throw error;
-                if (data) setCurrentProjectId(data.id);
+                const data = await createProject(projectName.trim(), stateSnapshot);
+                setCurrentProjectId(data.id);
                 setCurrentProjectName(projectName.trim());
                 bumpProjects();
                 toast.success('Project saved');
@@ -101,7 +64,7 @@ export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 }, 100);
             }
         } catch (error: any) {
-            toast.error(error.message || 'Failed to save Project');
+            toast.error(await errorMessage(error, 'Could not save the project'));
             console.error(error);
         } finally {
             setSaving(false);

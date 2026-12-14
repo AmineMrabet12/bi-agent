@@ -52,12 +52,22 @@ class Settings:
     )
     public_base_url: str = os.getenv("PUBLIC_BASE_URL", "http://localhost:3000").rstrip("/")
 
+    # --- Database ----------------------------------------------------------
+    # PostgreSQL holding users, projects, dashboards, embeds and usage, e.g.
+    # postgresql+psycopg2://agentbi:<password>@127.0.0.1:5433/agentbi
+    # Empty = a local SQLite file in DATA_DIR (fine for tests, not for production).
+    database_url: str = os.getenv("DATABASE_URL", "")
+
     # --- Auth --------------------------------------------------------------
     # When true, every /api call (except public embeds and config) needs a
-    # valid Supabase access token. Recommended for production.
+    # signed-in user. Recommended for production.
     auth_required: bool = _bool("AUTH_REQUIRED", False)
-    supabase_url: str = (os.getenv("SUPABASE_URL") or os.getenv("VITE_SUPABASE_URL") or "").rstrip("/")
-    supabase_jwt_secret: str = os.getenv("SUPABASE_JWT_SECRET", "")
+    # Secret that signs sign-in tokens. Required in production; in development a
+    # random one is generated once and kept in DATA_DIR/.auth_secret.
+    auth_secret: str = os.getenv("AUTH_SECRET", "")
+    auth_token_days: int = _int("AUTH_TOKEN_DAYS", 7)
+    # Largest saved project snapshot accepted (dashboards and results, not raw data).
+    max_project_mb: int = _int("MAX_PROJECT_MB", 20)
 
     # --- Limits ------------------------------------------------------------
     max_upload_mb: int = _int("MAX_UPLOAD_MB", 50)

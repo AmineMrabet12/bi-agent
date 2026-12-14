@@ -32,6 +32,18 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
+// A stale or revoked token: sign out locally instead of failing every call.
+api.interceptors.response.use(undefined, async (err) => {
+  const url: string = err?.config?.url || '';
+  const hadToken = !!err?.config?.headers?.Authorization;
+  if (err?.response?.status === 401 && hadToken && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/signup')) {
+    const { setAuthSession } = await import('../lib/auth');
+    setAuthSession(null);
+    useStore.getState().setIsAuthModalOpen(true);
+  }
+  return Promise.reject(err);
+});
+
 /** Turn an axios error into a readable message (handles blob error bodies). */
 export const errorMessage = async (err: any, fallback = 'Something went wrong'): Promise<string> => {
   const data = err?.response?.data;
@@ -364,6 +376,35 @@ export const getUsage = async () => {
   const response = await api.get('/api/usage');
   return response.data;
 };
+
+// ---------------------------------------------------------------------------
+// Accounts, saved projects and saved cleaning rules (stored in Postgres)
+// ---------------------------------------------------------------------------
+export const signUp = async (body: { email: string; password: string; phone?: string; language?: string }) =>
+  (await api.post('/api/auth/signup', body)).data;
+
+export const signIn = async (email: string, password: string) =>
+  (await api.post('/api/auth/login', { email, password })).data;
+
+export const getMe = async () => (await api.get('/api/auth/me')).data;
+
+export const listProjects = async () => (await api.get('/api/projects')).data.projects as any[];
+
+export const getProject = async (id: string) => (await api.get(`/api/projects/${encodeURIComponent(id)}`)).data;
+
+export const createProject = async (name: string, state: Record<string, any>) =>
+  (await api.post('/api/projects', { name, state })).data as { id: string; name: string };
+
+export const updateProject = async (id: string, patch: { name?: string; state?: Record<string, any> }) =>
+  (await api.put(`/api/projects/${encodeURIComponent(id)}`, patch)).data;
+
+export const deleteProject = async (id: string) => (await api.delete(`/api/projects/${encodeURIComponent(id)}`)).data;
+
+export const getCleaningConfig = async (fileName: string) =>
+  (await api.get('/api/cleaning-configs', { params: { file_name: fileName } })).data.cleaning_steps as any[] | null;
+
+export const saveCleaningConfig = async (fileName: string, cleaningSteps: any[]) =>
+  (await api.put('/api/cleaning-configs', { file_name: fileName, cleaning_steps: cleaningSteps })).data;
 
 export default api;
 

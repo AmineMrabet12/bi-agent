@@ -3,11 +3,12 @@ import { Crown, Globe, LogIn, LogOut, Map, Save, Trash2, User as UserIcon } from
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { useStore } from '../store/useStore';
-import { supabase } from '../lib/supabase';
+import { signOut } from '../lib/auth';
 import { SaveProjectModal } from './SaveProjectModal';
 import { AuthModal } from './AuthModal';
 import { AuthPromptModal } from './AuthPromptModal';
 import { PlansModal } from './PlansModal';
+import { Portal } from './Portal';
 import { Modal } from './Modal';
 import { restartTour } from './GuidedTour';
 
@@ -66,12 +67,8 @@ export const UserMenu: React.FC = () => {
 
   const doSignOut = async () => {
     setConfirm(null);
-    const { error } = await supabase.auth.signOut();
-    if (error) toast.error(error.message);
-    else {
-      reset();
-      toast.success('Signed out');
-    }
+    signOut();
+    toast.success('Signed out');
   };
 
   return (
@@ -144,6 +141,7 @@ export const UserMenu: React.FC = () => {
         onConfirm={doSignOut}
       />
 
+      <Portal>
       <SaveProjectModal isOpen={isSaveModalOpen} onClose={() => setIsSaveModalOpen(false)} />
       <AuthModal isOpen={isAuthModalOpen} onClose={() => setIsAuthModalOpen(false)} />
       <PlansModal isOpen={plans} onClose={() => setPlans(false)} />
@@ -155,6 +153,7 @@ export const UserMenu: React.FC = () => {
           setIsAuthModalOpen(true);
         }}
       />
+      </Portal>
     </div>
   );
 };

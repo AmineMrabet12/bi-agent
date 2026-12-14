@@ -15,7 +15,7 @@ export const TopBar: React.FC = () => {
   const project = currentProjectName || (fr ? 'Projet sans titre' : 'Untitled project');
 
   return (
-    <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur md:px-6">
+    <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white px-4 md:px-6">
       <div className="flex min-w-0 items-center gap-2 text-sm">
         <button onClick={() => setMobileNavOpen(true)} className="btn-icon -ml-1 md:hidden" aria-label="Open menu">
           <Menu className="h-4 w-4" />

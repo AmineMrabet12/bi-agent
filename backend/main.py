@@ -18,6 +18,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response, StreamingRes
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
+import account
 import storage
 from config import settings
 from security import Principal, SecurityHeadersMiddleware, ensure_ai_quota, get_principal
@@ -45,6 +46,9 @@ app.add_middleware(
     allow_headers=["Authorization", "Content-Type", "X-Client-Id"],
     expose_headers=["Content-Disposition"],
 )
+
+# Accounts, projects and saved cleaning rules (mounted before the SPA catch-all route).
+app.include_router(account.router)
 
 processor = DataProcessor()
 Lang = Literal["en", "fr"]

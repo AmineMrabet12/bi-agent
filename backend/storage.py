@@ -1,4 +1,4 @@
-"""Persistence: analysis sessions (disk-backed), published embeds and AI usage (SQLite).
+"""Persistence: analysis sessions (disk-backed), published embeds and AI usage (database).
 
 Sessions used to live in module-level dicts, which meant data vanished on every
 restart and was invisible to the second gunicorn worker. They are now written to
@@ -10,7 +10,6 @@ import hashlib
 import json
 import secrets
 import shutil
-import sqlite3
 import threading
 import time
 import uuid
@@ -21,7 +20,10 @@ from typing import Any, Dict, List, Optional
 
 import pandas as pd
 from fastapi import HTTPException
+from sqlalchemy import insert, select, update
+from sqlalchemy.exc import IntegrityError
 
+import db
 from config import settings
 
 MAIN_TABLE = "__main__"
@@ -29,7 +31,6 @@ JOINED_TABLE = "joined_table"
 
 _SESSIONS_DIR = settings.data_dir / "sessions"
 _SESSIONS_DIR.mkdir(parents=True, exist_ok=True)
-_DB_PATH = settings.data_dir / "app.sqlite3"
 
 
 def _file_key(name: str) -> str:
@@ -198,52 +199,18 @@ sessions = SessionStore()
 
 
 # ---------------------------------------------------------------------------
-# SQLite: embeds + usage metering
+# Embeds + usage metering (PostgreSQL via db.py)
 # ---------------------------------------------------------------------------
-_db_lock = threading.Lock()
-
-
-def _conn() -> sqlite3.Connection:
-    c = sqlite3.connect(_DB_PATH, timeout=10, check_same_thread=False)
-    c.row_factory = sqlite3.Row
-    return c
-
-
-def init_db() -> None:
-    with _db_lock, _conn() as c:
-        c.executescript(
-            """
-            CREATE TABLE IF NOT EXISTS embeds (
-                id TEXT PRIMARY KEY,
-                owner TEXT NOT NULL,
-                title TEXT NOT NULL,
-                payload TEXT NOT NULL,
-                allowed_origins TEXT NOT NULL DEFAULT '[]',
-                theme TEXT NOT NULL DEFAULT 'light',
-                created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL,
-                revoked INTEGER NOT NULL DEFAULT 0,
-                views INTEGER NOT NULL DEFAULT 0
-            );
-            CREATE INDEX IF NOT EXISTS idx_embeds_owner ON embeds(owner);
-            CREATE TABLE IF NOT EXISTS ai_usage (
-                owner TEXT NOT NULL,
-                day TEXT NOT NULL,
-                calls INTEGER NOT NULL DEFAULT 0,
-                input_tokens INTEGER NOT NULL DEFAULT 0,
-                output_tokens INTEGER NOT NULL DEFAULT 0,
-                PRIMARY KEY (owner, day)
-            );
-            """
-        )
-
-
-def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 def _today() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    return _now().strftime("%Y-%m-%d")
+
+
+def _iso(v: Any) -> str:
+    return v.isoformat() if isinstance(v, datetime) else str(v)
 
 
 def new_embed_id() -> str:
@@ -252,85 +219,89 @@ def new_embed_id() -> str:
 
 def upsert_embed(embed_id: str, owner: str, title: str, payload: Dict[str, Any],
                  allowed_origins: List[str], theme: str) -> None:
-    with _db_lock, _conn() as c:
-        row = c.execute("SELECT owner FROM embeds WHERE id = ?", (embed_id,)).fetchone()
-        if row and row["owner"] != owner:
+    E = db.embeds
+    with db.engine.begin() as c:
+        row = c.execute(select(E.c.owner).where(E.c.id == embed_id).with_for_update()).first()
+        if row and row.owner != owner:
             raise HTTPException(status_code=404, detail="Embed not found")
+        values = dict(title=title, payload=payload, allowed_origins=allowed_origins, theme=theme,
+                      updated_at=_now(), revoked=False)
         if row:
-            c.execute(
-                "UPDATE embeds SET title=?, payload=?, allowed_origins=?, theme=?, updated_at=?, revoked=0 WHERE id=?",
-                (title, json.dumps(payload), json.dumps(allowed_origins), theme, _now(), embed_id),
-            )
+            c.execute(update(E).where(E.c.id == embed_id).values(**values))
         else:
-            c.execute(
-                "INSERT INTO embeds (id, owner, title, payload, allowed_origins, theme, created_at, updated_at)"
-                " VALUES (?,?,?,?,?,?,?,?)",
-                (embed_id, owner, title, json.dumps(payload), json.dumps(allowed_origins), theme, _now(), _now()),
-            )
+            c.execute(insert(E).values(id=embed_id, owner=owner, created_at=_now(), views=0, **values))
 
 
 def get_embed(embed_id: str, count_view: bool = False) -> Optional[Dict[str, Any]]:
-    with _db_lock, _conn() as c:
-        row = c.execute("SELECT * FROM embeds WHERE id = ? AND revoked = 0", (embed_id,)).fetchone()
+    E = db.embeds
+    with db.engine.begin() as c:
+        row = c.execute(select(E).where(E.c.id == embed_id, E.c.revoked.is_(False))).mappings().first()
         if not row:
             return None
         if count_view:
-            c.execute("UPDATE embeds SET views = views + 1 WHERE id = ?", (embed_id,))
-        return {
-            "id": row["id"],
-            "owner": row["owner"],
-            "title": row["title"],
-            "payload": json.loads(row["payload"]),
-            "allowed_origins": json.loads(row["allowed_origins"]),
-            "theme": row["theme"],
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
-            "views": row["views"],
-        }
+            c.execute(update(E).where(E.c.id == embed_id).values(views=E.c.views + 1))
+    return {
+        "id": row["id"],
+        "owner": row["owner"],
+        "title": row["title"],
+        "payload": row["payload"],
+        "allowed_origins": row["allowed_origins"],
+        "theme": row["theme"],
+        "created_at": _iso(row["created_at"]),
+        "updated_at": _iso(row["updated_at"]),
+        "views": row["views"],
+    }
 
 
 def list_embeds(owner: str) -> List[Dict[str, Any]]:
-    with _db_lock, _conn() as c:
+    E = db.embeds
+    with db.engine.connect() as c:
         rows = c.execute(
-            "SELECT id, title, allowed_origins, theme, created_at, updated_at, views FROM embeds"
-            " WHERE owner = ? AND revoked = 0 ORDER BY updated_at DESC",
-            (owner,),
-        ).fetchall()
-    return [
-        {**dict(r), "allowed_origins": json.loads(r["allowed_origins"])} for r in rows
-    ]
+            select(E.c.id, E.c.title, E.c.allowed_origins, E.c.theme, E.c.created_at, E.c.updated_at, E.c.views)
+            .where(E.c.owner == owner, E.c.revoked.is_(False))
+            .order_by(E.c.updated_at.desc())
+        ).mappings().all()
+    return [{**r, "created_at": _iso(r["created_at"]), "updated_at": _iso(r["updated_at"])} for r in rows]
 
 
 def revoke_embed(embed_id: str, owner: str) -> bool:
-    with _db_lock, _conn() as c:
-        cur = c.execute("UPDATE embeds SET revoked = 1 WHERE id = ? AND owner = ?", (embed_id, owner))
-        return cur.rowcount > 0
+    E = db.embeds
+    with db.engine.begin() as c:
+        res = c.execute(update(E).where(E.c.id == embed_id, E.c.owner == owner).values(revoked=True))
+        return res.rowcount > 0
 
 
 def ai_calls_today(owner: str) -> int:
-    with _db_lock, _conn() as c:
-        row = c.execute("SELECT calls FROM ai_usage WHERE owner=? AND day=?", (owner, _today())).fetchone()
-        return int(row["calls"]) if row else 0
+    U = db.ai_usage
+    with db.engine.connect() as c:
+        v = c.execute(select(U.c.calls).where(U.c.owner == owner, U.c.day == _today())).scalar()
+    return int(v or 0)
 
 
 def record_ai_usage(owner: str, input_tokens: int, output_tokens: int) -> None:
-    with _db_lock, _conn() as c:
-        c.execute(
-            "INSERT INTO ai_usage (owner, day, calls, input_tokens, output_tokens) VALUES (?,?,1,?,?)"
-            " ON CONFLICT(owner, day) DO UPDATE SET calls = calls + 1,"
-            " input_tokens = input_tokens + excluded.input_tokens,"
-            " output_tokens = output_tokens + excluded.output_tokens",
-            (owner, _today(), int(input_tokens or 0), int(output_tokens or 0)),
-        )
+    U = db.ai_usage
+    day, i, o = _today(), int(input_tokens or 0), int(output_tokens or 0)
+    bump = dict(calls=U.c.calls + 1, input_tokens=U.c.input_tokens + i, output_tokens=U.c.output_tokens + o)
+    where = (U.c.owner == owner) & (U.c.day == day)
+    with db.engine.begin() as c:
+        if c.execute(update(U).where(where).values(**bump)).rowcount:
+            return
+    try:
+        with db.engine.begin() as c:
+            c.execute(insert(U).values(owner=owner, day=day, calls=1, input_tokens=i, output_tokens=o))
+    except IntegrityError:  # another request created today's row first
+        with db.engine.begin() as c:
+            c.execute(update(U).where(where).values(**bump))
 
 
 def usage_summary(owner: str, days: int = 30) -> List[Dict[str, Any]]:
-    with _db_lock, _conn() as c:
+    U = db.ai_usage
+    with db.engine.connect() as c:
         rows = c.execute(
-            "SELECT day, calls, input_tokens, output_tokens FROM ai_usage WHERE owner=? ORDER BY day DESC LIMIT ?",
-            (owner, days),
-        ).fetchall()
+            select(U.c.day, U.c.calls, U.c.input_tokens, U.c.output_tokens)
+            .where(U.c.owner == owner).order_by(U.c.day.desc()).limit(days)
+        ).mappings().all()
     return [dict(r) for r in rows]
 
 
-init_db()
+db.init_db()

@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Agent BI: one-command local runner.
 #
-#   ./run.sh          install what's missing, then start backend (:8000) + frontend (:3000)
+#   ./run.sh          install what's missing, start Postgres (Docker, :5433), backend (:8000) + frontend (:3000)
 #   ./run.sh test     run the backend smoke test (Claude mocked, no API key / no cost)
 #                     and a production build of the frontend
 #   ./run.sh setup    only install dependencies
+#   ./run.sh db       only start the database
 #
-# Requires: Python 3.10-3.13, Node.js 18+ and npm.
+# Requires: Python 3.10-3.13, Node.js 18+, npm and Docker (for the database).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -56,6 +57,48 @@ setup() {
   fi
 }
 
+env_get() { grep -E "^$1=" "$ROOT/.env" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' || true; }
+
+# Set KEY=value in .env: fills an existing empty line, otherwise appends.
+env_set() {
+  if grep -qE "^$1=" "$ROOT/.env"; then
+    local tmp; tmp="$(mktemp)"
+    awk -v k="$1" -v v="$2" 'BEGIN{FS=OFS="="} $1==k && !done {print k "=" v; done=1; next} {print}' "$ROOT/.env" > "$tmp"
+    cat "$tmp" > "$ROOT/.env" && rm -f "$tmp"
+  else
+    echo "$1=$2" >> "$ROOT/.env"
+  fi
+}
+
+# First run: add database credentials and the sign-in secret to .env (random, never printed).
+ensure_db_env() {
+  local added=0
+  [ -n "$(env_get POSTGRES_USER)" ] || env_set POSTGRES_USER agentbi
+  [ -n "$(env_get POSTGRES_DB)" ]   || env_set POSTGRES_DB agentbi
+  [ -n "$(env_get POSTGRES_PORT)" ] || env_set POSTGRES_PORT 5433
+  if [ -z "$(env_get POSTGRES_PASSWORD)" ]; then
+    env_set POSTGRES_PASSWORD "$(openssl rand -hex 24)"; added=1
+  fi
+  if [ -z "$(env_get DATABASE_URL)" ]; then
+    env_set DATABASE_URL "postgresql+psycopg2://$(env_get POSTGRES_USER):$(env_get POSTGRES_PASSWORD)@127.0.0.1:$(env_get POSTGRES_PORT)/$(env_get POSTGRES_DB)"
+    added=1
+  fi
+  if [ -z "$(env_get AUTH_SECRET)" ]; then
+    env_set AUTH_SECRET "$(openssl rand -hex 32)"; added=1
+  fi
+  [ "$added" = 1 ] && info "Added database credentials and AUTH_SECRET to .env"
+  chmod 600 "$ROOT/.env"
+}
+
+start_db() {
+  command -v docker >/dev/null 2>&1 || fail "Docker not found: install Docker Desktop (https://www.docker.com/products/docker-desktop)."
+  docker info >/dev/null 2>&1 || fail "Docker is not running: start Docker Desktop, then try again."
+  ensure_db_env
+  info "Starting Postgres (Docker, port $(env_get POSTGRES_PORT))"
+  (cd "$ROOT" && docker compose --env-file "$ROOT/.env" up -d --wait db >/dev/null) \
+    || fail "Postgres did not start. See: docker compose logs db"
+}
+
 check_env() {
   local key
   key="$(grep -E '^(ANTHROPIC_API_KEY|CLAUDE_API_KEY)=' "$ROOT/.env" | cut -d= -f2- | tr -d '[:space:]"' | head -c 8 || true)"
@@ -96,6 +139,8 @@ start() {
   }
   trap cleanup INT TERM EXIT
 
+  start_db
+
   info "Starting API server (port 8000)"
   (cd "$ROOT/backend" && exec "$VENV/bin/uvicorn" main:app --reload --host 127.0.0.1 --port 8000) &
   pids+=($!)
@@ -115,7 +160,8 @@ start() {
 }
 
 case "${1:-start}" in
-  setup) setup ;;
+  setup) setup; ensure_db_env ;;
+  db)    start_db ;;
   test)  setup; run_tests ;;
   start) setup; start ;;
   *) echo "Usage: ./run.sh [start|test|setup]"; exit 1 ;;

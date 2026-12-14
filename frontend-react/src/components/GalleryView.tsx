@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { FolderOpen, Info, Loader2, Plus, Search, Trash2 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { supabase } from '../lib/supabase';
+import { deleteProject, errorMessage } from '../services/api';
 import { useStore } from '../store/useStore';
 import { Modal } from './Modal';
 import { openProject, projectColor, projectProgress, relativeTime, useProjects, ProjectSummary } from '../lib/projects';
@@ -41,8 +41,13 @@ export const GalleryView: React.FC = () => {
 
   const remove = async () => {
     if (!toDelete) return;
-    const { error } = await supabase.from('projects').delete().eq('id', toDelete.id);
-    if (error) toast.error(error.message || 'Delete failed');
+    let error: string | null = null;
+    try {
+      await deleteProject(toDelete.id);
+    } catch (err) {
+      error = await errorMessage(err, 'Delete failed');
+    }
+    if (error) toast.error(error);
     else {
       toast.success(fr ? 'Projet supprimé' : 'Project deleted');
       if (toDelete.id === currentProjectId) {

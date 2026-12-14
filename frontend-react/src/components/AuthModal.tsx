@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Loader2, Mail, Lock, Phone, Globe, ShieldCheck, Check, ChevronRight } from 'lucide-react';
-import { supabase } from '../lib/supabase';
+import { errorMessage, signIn, signUp } from '../services/api';
+import { setAuthSession } from '../lib/auth';
 import toast from 'react-hot-toast';
 
 interface AuthModalProps {
@@ -70,31 +71,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
 
         try {
             if (isSignIn) {
-                const { error } = await supabase.auth.signInWithPassword({
-                    email,
-                    password,
-                });
-                if (error) throw error;
-                toast.success('Signed in successfully');
-                onClose();
+                setAuthSession(await signIn(email, password));
+                toast.success('Signed in');
             } else {
-                const fullPhone = `${countryCode}${phoneNumber}`;
-                const { error } = await supabase.auth.signUp({
-                    email,
-                    password,
-                    options: {
-                        data: {
-                            phone: fullPhone,
-                            language: language,
-                        }
-                    }
-                });
-                if (error) throw error;
-                toast.success('Account created successfully!');
-                setIsSignIn(true);
+                const phone = phoneNumber.trim() ? `${countryCode}${phoneNumber.trim()}` : undefined;
+                setAuthSession(await signUp({ email, password, phone, language }));
+                toast.success('Account created. You are signed in.');
             }
+            setPassword('');
+            onClose();
         } catch (error: any) {
-            toast.error(error.message || 'Authentication failed');
+            toast.error(await errorMessage(error, 'Authentication failed'));
         } finally {
             setLoading(false);
         }

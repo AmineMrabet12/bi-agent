@@ -1,9 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Loader2, CheckCircle2, MessageSquarePlus, X } from 'lucide-react';
 import { Modal } from './Modal';
-import { analyzeData, applyCleaning } from '../services/api';
+import { analyzeData, applyCleaning, saveCleaningConfig } from '../services/api';
 import { useStore } from '../store/useStore';
-import { supabase } from '../lib/supabase';
 import toast from 'react-hot-toast';
 
 export const CleaningModal: React.FC = () => {
@@ -132,18 +131,12 @@ export const CleaningModal: React.FC = () => {
       addAppliedCleaningOperations(operations, tableName || 'default');
       toast.success('Data cleaning applied successfully!');
 
-      // 1. Silent Save to Supabase Cloud if user is authenticated
+      // 1. Remember these fixes for this file so they re-apply on the next import (signed-in users)
       if (user && tableName) {
         try {
-          // We use UPSERT to overwrite any existing config for this file
-          await supabase.from('cleaning_configs').upsert({
-            user_id: user.id,
-            file_name: tableName,
-            cleaning_steps: operations
-          }, { onConflict: 'user_id, file_name' });
-          console.log("Cleaning configuration securely synced to cloud.");
+          await saveCleaningConfig(tableName, operations);
         } catch (e) {
-          console.error("Failed to sync cleaning configuration to Supabase", e);
+          console.error('Failed to save the cleaning rules', e);
         }
       }
 

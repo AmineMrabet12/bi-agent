@@ -7,6 +7,9 @@ from pathlib import Path
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
 os.environ["ANTHROPIC_API_KEY"] = "test"
 os.environ["AUTH_REQUIRED"] = "false"
+# Throwaway SQLite by default; set SMOKE_DATABASE_URL to run the same checks against Postgres.
+os.environ["DATABASE_URL"] = os.environ.get("SMOKE_DATABASE_URL", "")
+os.environ.pop("AUTH_SECRET", None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 OUT = Path(tempfile.mkdtemp())
 import numpy as np, pandas as pd
@@ -107,6 +110,40 @@ assert c.delete(f"/api/embeds/{e['embed_id']}", headers=B).status_code == 404
 assert c.delete(f"/api/embeds/{e['embed_id']}", headers=A).status_code == 200
 assert c.get(f"/api/embeds/{e['embed_id']}/public").status_code == 404
 print("usage", c.get("/api/usage", headers=A).json()["today"])
+# Accounts and projects
+import uuid as _uuid
+mail = f"smoke-{_uuid.uuid4().hex[:8]}@example.com"; pw = "Str0ng!pass"
+assert c.post("/api/auth/signup", json={"email": mail, "password": "weak"}).status_code == 400
+r = c.post("/api/auth/signup", json={"email": mail.upper(), "password": pw, "language": "fr"}); assert r.status_code == 200, r.text
+assert r.json()["user"]["email"] == mail
+assert c.post("/api/auth/signup", json={"email": mail, "password": pw}).status_code == 409
+assert c.post("/api/auth/login", json={"email": mail, "password": "Wrong!pass1"}).status_code == 401
+assert c.post("/api/auth/login", json={"email": "nobody@example.com", "password": pw}).status_code == 401
+tok = c.post("/api/auth/login", json={"email": mail, "password": pw}).json()["access_token"]
+U = {**A, "Authorization": f"Bearer {tok}"}
+assert c.get("/api/auth/me", headers=U).json()["user"]["language"] == "fr"
+assert c.get("/api/auth/me", headers={**A, "Authorization": "Bearer nope"}).status_code == 401
+assert c.get("/api/projects", headers=A).status_code == 401, "projects need sign-in"
+state = {"steps": [{"id": "upload", "status": "completed"}], "dashboards": {"t": {"charts": d["charts"]}}}
+r = c.post("/api/projects", json={"name": "Sales", "state": state}, headers=U); assert r.status_code == 200, r.text
+pid = r.json()["id"]
+lst = c.get("/api/projects", headers=U).json()["projects"]
+assert len(lst) == 1 and lst[0]["steps"][0]["status"] == "completed" and "state" not in lst[0]
+assert c.put(f"/api/projects/{pid}", json={"name": "Sales Q3"}, headers=U).status_code == 200
+got = c.get(f"/api/projects/{pid}", headers=U).json()
+assert got["name"] == "Sales Q3" and len(got["state"]["dashboards"]["t"]["charts"]) == len(d["charts"])
+tok2 = c.post("/api/auth/signup", json={"email": "x" + mail, "password": pw}).json()["access_token"]
+V = {**B, "Authorization": f"Bearer {tok2}"}
+assert c.get(f"/api/projects/{pid}", headers=V).status_code == 404, "project isolation"
+assert c.delete(f"/api/projects/{pid}", headers=V).status_code == 404
+assert c.get("/api/projects/not-a-uuid", headers=U).status_code == 404
+assert c.put("/api/cleaning-configs", json={"file_name": "sales.csv", "cleaning_steps": ops}, headers=U).status_code == 200
+assert c.put("/api/cleaning-configs", json={"file_name": "sales.csv", "cleaning_steps": ops[:1]}, headers=U).status_code == 200
+assert len(c.get("/api/cleaning-configs", params={"file_name": "sales.csv"}, headers=U).json()["cleaning_steps"]) == 1
+assert c.get("/api/cleaning-configs", params={"file_name": "sales.csv"}, headers=V).json()["cleaning_steps"] is None
+assert c.delete(f"/api/projects/{pid}", headers=U).status_code == 200
+assert c.get("/api/projects", headers=U).json()["projects"] == []
+print("accounts + projects ok")
 # SQL guards
 from services.data_processor import validate_select, safe_url
 from fastapi import HTTPException

@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { persist, createJSONStorage, StateStorage } from 'zustand/middleware';
 import { get, set, del } from 'idb-keyval';
-import { User, Session } from '@supabase/supabase-js';
+import type { AuthUser as User, AuthSession as Session } from '../lib/auth';
 
 const idbStorage: StateStorage = {
   getItem: async (name: string): Promise<string | null> => {

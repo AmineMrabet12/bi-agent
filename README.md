@@ -18,6 +18,43 @@ A comprehensive BI Agent application that uses AI to analyze data, clean it, and
   - React + TypeScript (Modern, animated, single-page UI) ⭐ **NEW**
 - **AI Agent**: Uses OpenAI's reasoning API to analyze data and generate insights
 
+## Quick start
+
+Needs Python 3.10–3.13, Node.js 18+ and Docker Desktop (running).
+
+```bash
+./run.sh          # starts Postgres (Docker), the API on :8000 and the app on :3000
+./run.sh test     # backend smoke test (Claude mocked, no cost) + frontend build
+./run.sh db       # only start the database
+```
+
+### Database
+
+Users, saved projects (pipeline state, dashboards, reports, pivot tables, quality results),
+saved cleaning rules, published embeds and AI usage are stored in **PostgreSQL 16**, run with
+Docker Compose ([docker-compose.yml](./docker-compose.yml)):
+
+| Table | Holds |
+|---|---|
+| `users` | accounts: e-mail, scrypt password hash, phone, language |
+| `projects` | each saved project: name and full workspace snapshot (JSONB) |
+| `cleaning_configs` | cleaning rules per user and file name, re-applied on the next import |
+| `embeds` | dashboards published to client websites, allowed origins, view counts |
+| `ai_usage` | Claude calls and tokens per user per day (daily limits) |
+
+- On first start `run.sh` adds `POSTGRES_*`, `DATABASE_URL` and `AUTH_SECRET` to `.env` with random values.
+- The database listens on `127.0.0.1:5433` only (5432 is often taken by a local Postgres).
+- Data lives in the Docker volume `agentbi-pgdata`: `docker compose down` keeps it,
+  `docker compose down -v` deletes it.
+- Open a SQL shell: `docker exec -it agentbi-db psql -U agentbi agentbi`
+- Back up: `docker exec agentbi-db pg_dump -U agentbi agentbi > backup.sql`
+- Tables are created automatically when the API starts. Without `DATABASE_URL` the API falls back
+  to a local SQLite file (used by the smoke test).
+- Uploaded datasets are not stored in the database: they stay in `DATA_DIR/sessions` and expire after
+  `SESSION_TTL_HOURS`. Saved projects keep results, not raw data.
+- Sign-in is handled by the API itself (`/api/auth/signup`, `/api/auth/login`): passwords are hashed
+  with scrypt and the browser keeps a signed token valid `AUTH_TOKEN_DAYS` days.
+
 ## Setup
 
 ### Prerequisites

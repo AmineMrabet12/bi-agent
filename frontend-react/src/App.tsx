@@ -3,10 +3,10 @@ import { AppShell } from './components/AppShell';
 import { ErrorPopup } from './components/ErrorPopup';
 import { Analytics } from "@vercel/analytics/react";
 import { useEffect } from 'react';
-import { supabase } from './lib/supabase';
+import { getMe } from './services/api';
+import { loadStoredSession, setAuthSession, signOut } from './lib/auth';
 import { useStore } from './store/useStore';
 import { GuidedTour } from './components/GuidedTour';
-import { Session, AuthChangeEvent } from '@supabase/supabase-js';
 import { useTranslation } from 'react-i18next';
 
 function App() {
@@ -20,26 +20,20 @@ function App() {
   }, [language, i18n]);
 
   useEffect(() => {
-    supabase.auth.getSession().then((response: any) => {
-      const session = response.data.session;
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (!session) {
-        useStore.getState().reset();
-      }
-    });
-
-    const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event: AuthChangeEvent, session: Session | null) => {
-        setSession(session);
-        setUser(session?.user ?? null);
-        if (event === 'SIGNED_OUT') {
-          useStore.getState().reset();
-        }
-      }
-    );
-
-    return () => subscription.unsubscribe();
+    // Restore the saved sign-in, then confirm it with the API (the account may be gone).
+    const stored = loadStoredSession();
+    if (!stored) {
+      setSession(null);
+      setUser(null);
+      useStore.getState().reset();
+      return;
+    }
+    setAuthSession(stored);
+    getMe()
+      .then(({ user }) => setAuthSession({ ...stored, user }))
+      .catch((err) => {
+        if (err?.response?.status === 401) signOut();
+      });
   }, []);
 
   useEffect(() => {

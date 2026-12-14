@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { supabase } from './supabase';
+import { getProject, listProjects } from '../services/api';
 import { useStore, PipelineStep } from '../store/useStore';
 
 export interface ProjectSummary {
@@ -68,14 +68,13 @@ export function useProjects() {
     }
     let cancelled = false;
     setLoading(true);
-    supabase
-      .from('projects')
-      .select('id, name, updated_at, steps:state->steps')
-      .order('updated_at', { ascending: false })
-      .then(({ data, error }: { data: any[] | null; error: any }) => {
-        if (cancelled) return;
-        if (!error) setProjects((data || []) as ProjectSummary[]);
-        setLoading(false);
+    listProjects()
+      .then((data) => {
+        if (!cancelled) setProjects(data as ProjectSummary[]);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoading(false);
       });
     return () => {
       cancelled = true;
@@ -87,9 +86,8 @@ export function useProjects() {
 
 /** Load a saved project's full state and make it the current workspace. */
 export async function openProject(id: string, name: string) {
-  const { data, error } = await supabase.from('projects').select('state').eq('id', id).single();
-  if (error || !data) throw error || new Error('Project not found');
-  useStore.getState().restoreState(data.state, id, name);
+  const data = await getProject(id);
+  useStore.getState().restoreState(data.state, id, data.name || name);
 }
 
 export const relativeTime = (iso: string, lang: string) => {
