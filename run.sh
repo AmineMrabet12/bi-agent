@@ -96,7 +96,7 @@ start() {
   }
   trap cleanup INT TERM EXIT
 
-  info "Starting backend on http://127.0.0.1:8000"
+  info "Starting API server (port 8000)"
   (cd "$ROOT/backend" && exec "$VENV/bin/uvicorn" main:app --reload --host 127.0.0.1 --port 8000) &
   pids+=($!)
 
@@ -110,7 +110,7 @@ start() {
   (cd "$FRONT" && exec npm run dev -- --host 127.0.0.1 --port 3000 --strictPort) &
   pids+=($!)
 
-  info "Open http://localhost:3000  (API docs: http://127.0.0.1:8000/docs). Press Ctrl+C to stop."
+  printf "\n  \033[1;32m➜  Open the app:  http://localhost:3000\033[0m\n     API docs:      http://127.0.0.1:8000/docs\n     Press Ctrl+C to stop.\n\n"
   wait
 }
 
