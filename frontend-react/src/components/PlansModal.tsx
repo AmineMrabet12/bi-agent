@@ -14,7 +14,7 @@ export const PlansModal: React.FC<Props> = ({ isOpen, onClose }) => {
             <div className="bg-white rounded-3xl shadow-2xl w-full max-w-5xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 my-8">
 
                 {/* Header */}
-                <div className="relative bg-gradient-to-r from-indigo-900 via-purple-900 to-indigo-900 px-8 py-12 text-center overflow-hidden">
+                <div className="relative bg-zinc-900 px-8 py-12 text-center overflow-hidden">
                     <div className="absolute inset-0 bg-[url('https://www.transparenttextures.com/patterns/cubes.png')] opacity-10"></div>
                     <button
                         onClick={onClose}
@@ -66,7 +66,7 @@ export const PlansModal: React.FC<Props> = ({ isOpen, onClose }) => {
 
                         {/* Premium */}
                         <div className="bg-white rounded-2xl p-8 border-2 border-indigo-500 shadow-xl transform md:-translate-y-4 flex flex-col relative">
-                            <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-4 py-1 rounded-full text-xs font-bold tracking-wider uppercase shadow-md">
+                            <div className="absolute top-0 left-1/2 -translate-x-1/2 -translate-y-1/2 bg-accent-600 text-white px-4 py-1 rounded-full text-xs font-bold tracking-wider uppercase shadow-md">
                                 Most Popular
                             </div>
 
@@ -102,7 +102,7 @@ export const PlansModal: React.FC<Props> = ({ isOpen, onClose }) => {
                         </div>
 
                         {/* Premium Pro Max */}
-                        <div className="bg-gradient-to-b from-gray-900 to-gray-800 rounded-2xl p-8 border border-gray-700 shadow-lg hover:shadow-2xl transition-all flex flex-col relative">
+                        <div className="bg-zinc-900 rounded-2xl p-8 border border-gray-700 shadow-lg hover:shadow-2xl transition-all flex flex-col relative">
                             <div className="mb-6">
                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 text-sm font-semibold text-yellow-500 bg-yellow-500/10 border border-yellow-500/20 rounded-full mb-4">
                                     <Crown className="w-4 h-4" /> Premium Pro Max
@@ -129,7 +129,7 @@ export const PlansModal: React.FC<Props> = ({ isOpen, onClose }) => {
                                 ))}
                             </ul>
 
-                            <button className="w-full py-3 px-4 rounded-xl font-bold text-gray-900 bg-gradient-to-r from-yellow-400 to-yellow-500 hover:from-yellow-300 hover:to-yellow-400 shadow-lg hover:shadow-xl transition-all">
+                            <button className="w-full py-3 px-4 rounded-xl font-bold text-white bg-accent-600 hover:bg-accent-700 shadow-lg hover:shadow-xl transition-all">
                                 Go Pro Max
                             </button>
                         </div>

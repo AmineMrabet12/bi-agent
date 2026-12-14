@@ -33,7 +33,7 @@ export const AgentPowerIntroModal: React.FC = () => {
                     onClick={(e) => e.stopPropagation()}
                 >
                     {/* Decorative Background */}
-                    <div className="absolute top-0 left-0 right-0 h-40 bg-gradient-to-br from-teal-400 via-emerald-500 to-teal-600 opacity-10"></div>
+                    <div className="absolute top-0 left-0 right-0 h-40 bg-accent-600 opacity-10"></div>
 
                     {/* Close Button */}
                     <button
@@ -45,12 +45,12 @@ export const AgentPowerIntroModal: React.FC = () => {
 
                     <div className="px-8 pt-10 pb-8 text-center relative z-10">
                         {/* Icon Container */}
-                        <div className="mx-auto w-20 h-20 bg-gradient-to-br from-teal-400 to-emerald-500 rounded-2xl flex items-center justify-center mb-6 shadow-lg shadow-emerald-500/30 rotate-3 transform hover:rotate-6 transition-transform">
+                        <div className="mx-auto w-20 h-20 bg-accent-600 rounded-2xl flex items-center justify-center mb-6 shadow-lg  rotate-3 transform hover:rotate-6 transition-transform">
                             <Zap className="w-10 h-10 text-white" />
                         </div>
 
                         <h2 className="text-3xl font-bold text-gray-900 mb-4 tracking-tight">
-                            Meet <span className="text-transparent bg-clip-text bg-gradient-to-r from-teal-500 to-emerald-600">Agent Power</span>
+                            Meet <span className="text-accent-600">Agent Power</span>
                         </h2>
 
                         <p className="text-gray-600 mb-8 leading-relaxed text-lg">
@@ -72,7 +72,7 @@ export const AgentPowerIntroModal: React.FC = () => {
 
                         <button
                             onClick={onClose}
-                            className="w-full bg-gradient-to-r from-teal-500 to-emerald-600 hover:from-teal-600 hover:to-emerald-700 text-white font-bold py-4 px-8 rounded-xl shadow-lg shadow-emerald-500/25 transition-all transform hover:-translate-y-0.5"
+                            className="w-full bg-accent-600 hover:bg-accent-700 text-white font-bold py-4 px-8 rounded-xl shadow-lg  transition-all transform hover:-translate-y-0.5"
                         >
                             Got it, let's go!
                         </button>

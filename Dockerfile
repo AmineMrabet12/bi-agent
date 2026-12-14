@@ -8,7 +8,7 @@ COPY frontend-react/ ./
 RUN npm run build
 
 # Stage 2: Serve with Nginx + FastAPI (Supervisor)
-FROM python:3.10-slim
+FROM python:3.12-slim
 
 # Set working directory
 WORKDIR /app
@@ -17,8 +17,7 @@ WORKDIR /app
 # nginx: for reverse proxy
 # supervisor: to manage multiple processes
 # gettext-base: for envsubst
-RUN apt-get update && apt-get install -y \
-    build-essential \
+RUN apt-get update && apt-get install -y --no-install-recommends \
     nginx \
     supervisor \
     gettext-base \
@@ -26,7 +25,9 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/*
 
 # Prevent Python from buffering stdout and stderr
-ENV PYTHONUNBUFFERED=1
+ENV PYTHONUNBUFFERED=1 \
+    APP_ENV=production \
+    DATA_DIR=/app/data
 
 # Copy requirements and install python dependencies
 COPY requirements.txt .
@@ -34,6 +35,7 @@ RUN pip install --no-cache-dir -r requirements.txt gunicorn
 
 # Copy backend code
 COPY backend/ backend/
+RUN mkdir -p /app/data
 
 # Copy frontend build artifacts from Stage 1 into backend static folder
 COPY --from=frontend-builder /app/dist /app/backend/static

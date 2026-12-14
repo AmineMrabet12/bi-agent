@@ -1,26 +1,196 @@
+@import '@fontsource-variable/inter';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
+/* Default accent (indigo). Overwritten at runtime by src/lib/theme.ts from BRAND_ACCENT. */
 :root {
-  font-family: Inter, system-ui, Avenir, Helvetica, Arial, sans-serif;
+  --accent-50: 238 242 255;
+  --accent-100: 224 231 255;
+  --accent-200: 199 210 254;
+  --accent-300: 165 180 252;
+  --accent-400: 129 140 248;
+  --accent-500: 99 102 241;
+  --accent-600: 79 70 229;
+  --accent-700: 67 56 202;
+  --accent-800: 55 48 163;
+  --accent-900: 49 46 129;
+  --accent-950: 30 27 75;
+
+  font-family: 'Inter Variable', Inter, ui-sans-serif, system-ui, sans-serif;
+  font-feature-settings: 'cv11', 'ss01', 'ss03';
   line-height: 1.5;
   font-weight: 400;
-
+  color-scheme: light;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-body {
-  margin: 0;
-  min-height: 100vh;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  color: #1f2937; /* Ensure default text color is dark */
+@layer base {
+  html,
+  body {
+    @apply bg-surface-subtle text-ink;
+  }
+  body {
+    margin: 0;
+    min-height: 100vh;
+  }
+  #root {
+    min-height: 100vh;
+  }
+  h1,
+  h2,
+  h3,
+  h4 {
+    @apply tracking-tight text-ink;
+  }
+  ::selection {
+    @apply bg-accent-100 text-accent-900;
+  }
+  :focus-visible {
+    @apply outline-none ring-2 ring-accent-500/40 ring-offset-2 ring-offset-white;
+  }
+  input,
+  textarea,
+  select {
+    @apply text-ink placeholder:text-ink-faint;
+  }
+  /* quiet, thin scrollbars */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: theme('colors.zinc.300') transparent;
+  }
+  *::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  *::-webkit-scrollbar-thumb {
+    @apply rounded-full bg-zinc-300;
+    border: 2px solid transparent;
+    background-clip: padding-box;
+  }
 }
 
-#root {
-  min-height: 100vh;
+@layer components {
+  /* Buttons */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-lg px-3.5 h-9 text-sm font-medium
+      transition-all duration-150 select-none disabled:pointer-events-none disabled:opacity-50 active:scale-[0.98];
+  }
+  .btn-sm {
+    @apply h-8 px-3 text-[13px];
+  }
+  .btn-lg {
+    @apply h-11 px-5 text-[15px];
+  }
+  .btn-primary {
+    @apply btn bg-ink text-white shadow-xs hover:bg-zinc-800;
+  }
+  .btn-accent {
+    @apply btn bg-accent-600 text-white shadow-xs hover:bg-accent-700;
+  }
+  .btn-secondary {
+    @apply btn border border-zinc-200 bg-white text-ink-soft shadow-xs hover:bg-zinc-50 hover:text-ink;
+  }
+  .btn-ghost {
+    @apply btn text-ink-muted hover:bg-zinc-100 hover:text-ink;
+  }
+  .btn-danger {
+    @apply btn border border-red-200 bg-white text-red-600 hover:bg-red-50;
+  }
+  .btn-icon {
+    @apply inline-flex h-8 w-8 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-zinc-100 hover:text-ink;
+  }
+
+  /* Surfaces */
+  .card {
+    @apply rounded-xl border border-zinc-200/80 bg-white shadow-xs;
+  }
+  .card-hover {
+    @apply transition-all duration-200 hover:border-zinc-300 hover:shadow-md;
+  }
+  .panel-header {
+    @apply flex items-center justify-between gap-4 border-b border-zinc-100 px-6 py-4;
+  }
+
+  /* Forms */
+  .input {
+    @apply h-9 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm shadow-xs transition
+      focus:border-accent-400 focus:outline-none focus:ring-4 focus:ring-accent-500/10;
+  }
+  .textarea {
+    @apply w-full rounded-lg border border-zinc-200 bg-white px-3 py-2.5 text-sm shadow-xs transition
+      focus:border-accent-400 focus:outline-none focus:ring-4 focus:ring-accent-500/10;
+  }
+  .label {
+    @apply mb-1.5 block text-[13px] font-medium text-ink-soft;
+  }
+
+  /* Typography helpers */
+  .eyebrow {
+    @apply text-2xs font-semibold uppercase tracking-[0.08em] text-ink-faint;
+  }
+  .page-title {
+    @apply text-[22px] font-semibold tracking-tight text-ink;
+  }
+  .muted {
+    @apply text-sm text-ink-muted;
+  }
+
+  /* Badges */
+  .badge {
+    @apply inline-flex items-center gap-1 rounded-md border border-zinc-200 bg-white px-1.5 py-0.5 text-2xs font-medium text-ink-muted;
+  }
+  .badge-accent {
+    @apply badge border-accent-200 bg-accent-50 text-accent-700;
+  }
+
+  /* Loading skeleton */
+  .skeleton {
+    @apply relative overflow-hidden rounded-md bg-zinc-100;
+  }
+  .skeleton::after {
+    content: '';
+    @apply absolute inset-0 -translate-x-full animate-shimmer bg-gradient-to-r from-transparent via-white/70 to-transparent;
+  }
+
+  .kbd {
+    @apply rounded border border-zinc-200 bg-zinc-50 px-1.5 py-0.5 font-mono text-2xs text-ink-muted;
+  }
 }
 
+@media print {
+  body {
+    background: white;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Dark theme for embedded dashboards ------------------------------------- */
+.embed-dark {
+  color-scheme: dark;
+  background: #0b0b0e;
+}
+.embed-dark .card { background: #151519; border-color: #26262c; }
+.embed-dark .bg-surface-subtle { background: #0b0b0e; }
+.embed-dark .text-ink { color: #f4f4f5; }
+.embed-dark .text-ink-soft { color: #d4d4d8; }
+.embed-dark .text-ink-muted { color: #a1a1aa; }
+.embed-dark .border-zinc-100, .embed-dark .border-zinc-200 { border-color: #26262c; }
+.embed-dark .bg-zinc-50, .embed-dark .bg-zinc-50\/95 { background: #1c1c21; }
+.embed-dark .bg-white\/95 { background: rgb(28 28 33 / 0.95); }
+.embed-dark svg text.fill-zinc-500, .embed-dark svg text.fill-zinc-400 { fill: #a1a1aa; }
+.embed-dark svg text.fill-zinc-900 { fill: #f4f4f5; }
+.embed-dark svg line[stroke='#f4f4f5'] { stroke: #26262c; }
+.embed-dark .skeleton { background: #1c1c21; }

@@ -133,7 +133,7 @@ export const DataDictionaryModal: React.FC = () => {
                     <button
                         onClick={handleSave}
                         disabled={loading}
-                        className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-md shadow-blue-500/20 transition-all flex items-center gap-2 disabled:opacity-50"
+                        className="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white font-medium rounded-lg shadow-md  transition-all flex items-center gap-2 disabled:opacity-50"
                     >
                         <CheckCircle className="w-5 h-5" />
                         Confirm & Continue

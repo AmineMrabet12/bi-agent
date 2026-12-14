@@ -154,7 +154,7 @@ export const GuidedTour: React.FC = () => {
                             </button>
                         </div>
                         <div className="p-8 relative z-10 text-center">
-                            <div className="mx-auto w-16 h-16 bg-gradient-to-br from-indigo-100 to-purple-100 rounded-full flex items-center justify-center mb-6 shadow-inner text-indigo-600">
+                            <div className="mx-auto w-16 h-16 bg-accent-50 rounded-full flex items-center justify-center mb-6 shadow-inner text-indigo-600">
                                 <Map className="w-8 h-8" />
                             </div>
                             <h3 className="text-2xl font-bold text-gray-900 mb-2">New Here?</h3>
@@ -171,7 +171,7 @@ export const GuidedTour: React.FC = () => {
                                 </button>
                                 <button
                                     onClick={handleStart}
-                                    className="flex-1 flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 rounded-xl shadow-lg transition-transform hover:-translate-y-0.5 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+                                    className="flex-1 flex items-center justify-center gap-2 px-5 py-3 text-sm font-bold text-white bg-accent-600 hover:bg-accent-700 rounded-xl shadow-lg transition-transform hover:-translate-y-0.5 focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
                                 >
                                     Start Guided Tour
                                 </button>

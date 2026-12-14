@@ -8,4 +8,3 @@ interface ImportMeta {
   readonly env: ImportMetaEnv
 }
 
-declare module 'react-plotly.js';

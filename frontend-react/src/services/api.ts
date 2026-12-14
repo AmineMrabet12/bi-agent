@@ -8,7 +8,46 @@ const api = axios.create({
   headers: {
     'Content-Type': 'application/json',
   },
+  timeout: 300_000,
 });
+
+/** Stable anonymous workspace id (scopes uploaded data to this browser). */
+export const getClientId = (): string => {
+  const KEY = 'agentbi-client-id';
+  let id = localStorage.getItem(KEY);
+  if (!id || !/^[A-Za-z0-9_-]{20,128}$/.test(id)) {
+    const bytes = new Uint8Array(24);
+    crypto.getRandomValues(bytes);
+    id = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+    localStorage.setItem(KEY, id);
+  }
+  return id;
+};
+
+api.interceptors.request.use((config) => {
+  config.headers = config.headers || {};
+  (config.headers as any)['X-Client-Id'] = getClientId();
+  const token = useStore.getState().session?.access_token;
+  if (token) (config.headers as any).Authorization = `Bearer ${token}`;
+  return config;
+});
+
+/** Turn an axios error into a readable message (handles blob error bodies). */
+export const errorMessage = async (err: any, fallback = 'Something went wrong'): Promise<string> => {
+  const data = err?.response?.data;
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text());
+      return parsed?.detail || fallback;
+    } catch {
+      return fallback;
+    }
+  }
+  const detail = data?.detail;
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) return detail.map((d: any) => d?.msg).filter(Boolean).join(', ') || fallback;
+  return err?.message || fallback;
+};
 
 // File upload API
 export const uploadFile = async (file: File) => {
@@ -194,12 +233,15 @@ export const chartAction = async (
   action: 'regenerate' | 'fix' | 'verify' | 'custom',
   userRequest?: string,
   tableName?: string,
-  dataDictionary?: any
+  dataDictionary?: any,
+  chart?: any
 ) => {
+  const spec = chart ? Object.fromEntries(Object.entries(chart).filter(([k]) => k !== 'data')) : undefined;
   const response = await api.post('/api/chart-action', {
     session_id: sessionId,
     table_name: tableName,
     chart_index: chartIndex,
+    chart: spec,
     action,
     user_request: userRequest || '',
     data_dictionary: dataDictionary,
@@ -209,7 +251,7 @@ export const chartAction = async (
 };
 
 export const generateReport = async (
-  charts: { title: string; type: string }[],
+  charts: any[],
   sessionId?: string,
   tableName?: string
 ) => {
@@ -227,6 +269,99 @@ export const autoModel = async (sessionId: string, tableNames: string[]) => {
     session_id: sessionId,
     table_names: tableNames,
   });
+  return response.data;
+};
+
+const stripData = (charts: any[]) =>
+  charts.map((c) => Object.fromEntries(Object.entries(c).filter(([k]) => k !== 'data')));
+
+export const computeCharts = async (sessionId: string, charts: any[], tableName?: string) => {
+  const response = await api.post('/api/compute-charts', {
+    session_id: sessionId,
+    table_name: tableName,
+    charts: stripData(charts),
+  });
+  return response.data;
+};
+
+const download = (blob: Blob, filename: string) => {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+};
+
+export const exportDashboard = async (
+  target: 'powerbi' | 'quicksight',
+  sessionId: string,
+  charts: any[],
+  title: string,
+  tableName?: string,
+) => {
+  const response = await api.post(
+    `/api/export/${target}`,
+    { session_id: sessionId, table_name: tableName, title, charts: stripData(charts) },
+    { responseType: 'blob' },
+  );
+  const cd: string = response.headers['content-disposition'] || '';
+  const match = /filename="?([^";]+)"?/.exec(cd);
+  download(response.data, match?.[1] || `dashboard-${target}.zip`);
+};
+
+export interface EmbedInfo {
+  embed_id: string;
+  url: string;
+  iframe: string;
+  script: string;
+  allowed_origins?: string[];
+  title?: string;
+  theme?: 'light' | 'dark';
+  views?: number;
+  updated_at?: string;
+  revoked?: boolean;
+}
+
+export const publishEmbed = async (body: {
+  embed_id?: string;
+  session_id?: string;
+  table_name?: string;
+  title: string;
+  charts: any[];
+  insights: string[];
+  allowed_origins: string[];
+  theme: 'light' | 'dark';
+  show_insights: boolean;
+}): Promise<EmbedInfo> => {
+  const response = await api.post('/api/embeds', { ...body, charts: body.session_id ? stripData(body.charts) : body.charts });
+  return response.data;
+};
+
+export const listEmbeds = async (): Promise<EmbedInfo[]> => {
+  const response = await api.get('/api/embeds');
+  return (response.data?.embeds || []).map((e: any) => ({ ...e, embed_id: e.embed_id || e.id }));
+};
+
+export const revokeEmbed = async (embedId: string) => {
+  const response = await api.delete(`/api/embeds/${encodeURIComponent(embedId)}`);
+  return response.data;
+};
+
+export const getPublicEmbed = async (embedId: string) => {
+  const response = await api.get(`/api/embeds/${encodeURIComponent(embedId)}/public`);
+  return response.data;
+};
+
+export const getPublicConfig = async () => {
+  const response = await api.get('/api/public-config');
+  return response.data;
+};
+
+export const getUsage = async () => {
+  const response = await api.get('/api/usage');
   return response.data;
 };
 

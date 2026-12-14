@@ -1,325 +1,178 @@
-import React, { useEffect, useState, useMemo } from 'react';
-import Plot from 'react-plotly.js';
-import {
-  FileText, Loader2, ArrowLeft, Lightbulb, RefreshCw,
-  Printer, TrendingUp, Target, CheckCircle
-} from 'lucide-react';
-import { useStore } from '../store/useStore';
-import { generateReport } from '../services/api';
+import React, { useEffect, useMemo, useState } from 'react';
+import { ArrowLeft, Loader2, Printer, RefreshCw, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useStore } from '../store/useStore';
+import { errorMessage, generateReport } from '../services/api';
+import { ChartBody, KpiCard, isLegacyChart } from './charts/Charts';
+import { formatValue } from './charts/format';
 
-function getDashboardKey(charts: any[]): string {
-  if (!charts?.length) return '';
-  return JSON.stringify(charts.map((c: any) => ({ title: c.title || 'Chart', type: c.type || 'bar' })));
-}
+const reportKey = (charts: any[]) =>
+  JSON.stringify(charts.map((c: any) => [c.id, c.title, c.type]));
 
 export const ReportView: React.FC = () => {
   const {
-    dashboard,
-    dashboards,
-    setCurrentStep,
-    sessionId,
-    isMultiTable,
-    selectedTable,
-    tableNames,
-    reports,
-    setReportCache,
-    updateStepStatus,
-    setErrorPopup,
+    dashboard, dashboards, setCurrentStep, sessionId, isMultiTable, selectedTable, tableNames,
+    reports, setReportCache, updateStepStatus, setErrorPopup, language,
   } = useStore();
-  const [loading, setLoading] = useState(true);
-  const [regenerating, setRegenerating] = useState(false);
 
-  // Identify active table and dashboard
-  const activeTableName = isMultiTable ? (selectedTable || tableNames[0]) : (tableNames[0] || 'default');
-  const currentDashboard = dashboards?.[activeTableName] || dashboard;
-  const currentReport = reports?.[activeTableName]; // This is now a full object, not just sections
+  const tableKey = isMultiTable ? selectedTable || tableNames[0] : undefined;
+  const current = useMemo(() => {
+    if (isMultiTable) return tableKey ? dashboards[tableKey] : null;
+    return dashboards['default'] || Object.values(dashboards)[0] || dashboard || null;
+  }, [isMultiTable, tableKey, dashboards, dashboard]);
+  const storeKey = tableKey || Object.keys(dashboards)[0] || 'default';
+  const report = reports?.[storeKey];
+  const charts: any[] = useMemo(() => (current?.charts || []).filter((c: any) => !isLegacyChart(c)), [current]);
+  const key = useMemo(() => reportKey(charts), [charts]);
 
-  const charts = currentDashboard?.charts || [];
-  const currentDashboardKey = useMemo(() => getDashboardKey(charts), [charts]);
+  const [loading, setLoading] = useState(false);
 
-  const doFetchReport = (onSuccess?: () => void) => {
-    if (!currentDashboard || !charts.length) return;
+  const fetchReport = async (manual = false) => {
+    if (!charts.length) return;
+    setLoading(true);
     updateStepStatus('report', 'in_progress');
-
-    // Pass chart metadata to backend
-    generateReport(
-      charts.map((c: any) => ({ title: c.title || 'Chart', type: c.type || 'bar' })),
-      sessionId || undefined,
-      activeTableName
-    )
-      .then((res) => {
-        // Backend now returns full report object
-        if (res) {
-          setReportCache(res, currentDashboardKey, activeTableName);
-          updateStepStatus('report', 'completed');
-          onSuccess?.();
-        }
-      })
-      .catch((err) => {
-        const msg = err.response?.data?.detail || 'Failed to generate report';
-        setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
-        updateStepStatus('report', 'error');
-      })
-      .finally(() => {
-        setLoading(false);
-        setRegenerating(false);
-      });
+    try {
+      const res = await generateReport(charts, sessionId || undefined, tableKey);
+      setReportCache({ ...res, key }, key, storeKey);
+      updateStepStatus('report', 'completed');
+      if (manual) toast.success('Report regenerated');
+    } catch (err) {
+      setErrorPopup(await errorMessage(err, 'Failed to generate the report'));
+      updateStepStatus('report', 'error');
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    if (!currentDashboard || !charts.length) {
-      setLoading(false);
-      return;
-    }
-    // Check if we have cached report
-    if (currentReport && (currentReport.sections || currentReport.executive_summary)) {
-      setLoading(false);
+    if (!charts.length) return;
+    if (report?.executive_summary && (report.key === key || !report.key)) {
       updateStepStatus('report', 'completed');
       return;
     }
+    fetchReport();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, storeKey]);
 
-    setLoading(true);
-    doFetchReport();
-  }, [currentDashboardKey, activeTableName]);
+  const dateLabel = new Date().toLocaleDateString(language === 'fr' ? 'fr-FR' : 'en-US', {
+    year: 'numeric', month: 'long', day: 'numeric',
+  });
 
-  const handleRegenerateReport = () => {
-    setRegenerating(true);
-    doFetchReport(() => toast.success('Report regenerated.'));
-  };
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const getSectionForIndex = (index: number) => {
-    const sections = currentReport?.sections || [];
-    return sections.find((s: any) => s.chart_index === index) || null;
-  };
-
-  const renderChart = (chart: any) => {
-    const { data } = chart;
-
-    // Check if data is valid Plotly JSON
-    if (!data) return null;
-
-    const ChartContainer = ({ children }: { children: React.ReactNode }) => (
-      <div className="h-[400px] w-full bg-white rounded-xl border border-gray-100 overflow-hidden">
-        {children}
-      </div>
-    );
-
-    const chartData = data?.data || data;
-    const chartLayout = data?.layout || {};
-
-    // Skip KPIs in detailed analysis views usually
-    const isKPI = chartData?.[0]?.type === 'indicator';
-    if (isKPI) return null;
-
+  if (!charts.length) {
     return (
-      <ChartContainer>
-        <Plot
-          data={chartData}
-          layout={{
-            ...chartLayout,
-            autosize: true,
-            margin: { t: 30, r: 20, l: 40, b: 40 },
-            showlegend: true,
-            legend: { orientation: 'h', y: -0.2 },
-            font: { family: 'Inter, sans-serif', color: '#374151' },
-            paper_bgcolor: 'rgba(0,0,0,0)',
-            plot_bgcolor: 'rgba(0,0,0,0)',
-            title: undefined // We render title outside
-          }}
-          useResizeHandler={true}
-          style={{ width: "100%", height: "100%" }}
-          config={{ displayModeBar: false, responsive: true }}
-        />
-      </ChartContainer>
-    );
-  };
-
-  if (!currentDashboard) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
-        <div className="text-center">
-          <h2 className="text-xl font-bold text-gray-800 mb-2">No dashboard yet</h2>
-          <button onClick={() => setCurrentStep(5)} className="text-blue-600 hover:underline">Go to Dashboard</button>
+      <div className="flex min-h-full items-center justify-center bg-surface-subtle p-8">
+        <div className="card max-w-sm p-8 text-center">
+          <h2 className="text-lg font-semibold text-ink">No dashboard yet</h2>
+          <p className="muted mt-1">Generate a dashboard first; the report is written from its results.</p>
+          <button onClick={() => setCurrentStep(5)} className="btn btn-accent mt-5">Go to dashboard</button>
         </div>
       </div>
     );
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
-        <div className="text-center">
-          <Loader2 className="w-16 h-16 animate-spin mx-auto mb-4 text-blue-500" />
-          <p className="text-xl font-semibold text-gray-700">Generating report...</p>
-          <p className="text-gray-500 mt-2">Analyzing charts and compiling insights</p>
-        </div>
-      </div>
-    );
-  }
+  const kpis = charts.filter((c) => c.type === 'kpi');
+  const sectionFor = (i: number) => (report?.sections || []).find((s: any) => s.chart_index === i);
 
   return (
-    <div className="min-h-screen bg-gray-50 p-6 md:p-12 print:p-0 print:bg-white">
-      {/* Header / Actions - Hidden in Print */}
-      <div className="max-w-5xl mx-auto mb-8 flex justify-between items-center print:hidden">
-        <button
-          onClick={() => setCurrentStep(5)}
-          className="flex items-center gap-2 text-gray-600 hover:text-gray-900 transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5" />
-          Back to Dashboard
+    <div className="min-h-full bg-surface-subtle print:bg-white">
+      <div className="mx-auto flex max-w-4xl items-center justify-between px-6 pt-6 print:hidden">
+        <button onClick={() => setCurrentStep(5)} className="btn btn-ghost btn-sm -ml-2">
+          <ArrowLeft className="h-4 w-4" /> Dashboard
         </button>
-        <div className="flex gap-3">
-          <button
-            onClick={handleRegenerateReport}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-amber-700 bg-amber-50 rounded-lg hover:bg-amber-100 transition-colors"
-          >
-            {regenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            Regenerate
+        <div className="flex gap-2">
+          <button onClick={() => fetchReport(true)} className="btn btn-secondary" disabled={loading}>
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Regenerate
           </button>
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm"
-          >
-            <Printer className="w-4 h-4" />
-            Print / Save PDF
+          <button onClick={() => window.print()} className="btn btn-primary" disabled={loading || !report}>
+            <Printer className="h-4 w-4" /> Print / PDF
           </button>
         </div>
       </div>
 
-      <div className="max-w-5xl mx-auto bg-white shadow-xl rounded-2xl overflow-hidden print:shadow-none print:rounded-none">
+      <article className="mx-auto my-6 max-w-4xl rounded-2xl border border-zinc-200 bg-white px-8 py-12 shadow-sm md:px-14 print:my-0 print:border-0 print:shadow-none">
+        <header className="border-b border-zinc-100 pb-8">
+          <div className="eyebrow">Business intelligence report</div>
+          <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink md:text-4xl">{current?.title || tableKey || 'Data overview'}</h1>
+          <p className="muted mt-2">{dateLabel}</p>
+        </header>
 
-        {/* Report Cover */}
-        <div className="bg-blue-900 text-white p-12 md:p-16 text-center print:p-12">
-          <div className="inline-flex items-center justify-center w-20 h-20 bg-blue-800 rounded-2xl mb-6">
-            <FileText className="w-10 h-10 text-blue-200" />
+        {loading || !report ? (
+          <div className="space-y-4 py-10">
+            <div className="flex items-center gap-2 text-sm text-ink-muted">
+              <Sparkles className="h-4 w-4 animate-pulse text-accent-600" /> Claude is writing the report…
+            </div>
+            {[90, 75, 82, 60].map((w, i) => <div key={i} className="skeleton h-4 rounded" style={{ width: `${w}%` }} />)}
           </div>
-          <h1 className="text-4xl md:text-5xl font-bold mb-4 tracking-tight">Business Intelligence Report</h1>
-          <p className="text-blue-200 text-lg">
-            Generated on {new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })}
-          </p>
-          {isMultiTable && (
-            <p className="text-blue-300 mt-2 text-sm font-medium uppercase tracking-wider">
-              DataSource: {activeTableName}
-            </p>
-          )}
-        </div>
-
-        <div className="p-8 md:p-12 space-y-12">
-
-          {/* Executive Summary */}
-          {currentReport?.executive_summary && (
-            <section className="space-y-4">
-              <h2 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                <Target className="w-6 h-6 text-blue-600" />
-                Executive Summary
-              </h2>
-              <div className="prose prose-lg text-gray-600 leading-relaxed bg-gray-50 p-6 rounded-xl border-l-4 border-blue-600">
-                {currentReport.executive_summary}
+        ) : (
+          <div className="space-y-12 pt-10">
+            {kpis.length > 0 && (
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4 print:grid-cols-4">
+                {kpis.map((c, i) => <KpiCard key={c.id || i} chart={c} index={i} />)}
               </div>
+            )}
+
+            <section>
+              <h2 className="mb-3 text-lg font-semibold text-ink">Executive summary</h2>
+              <p className="text-[15px] leading-7 text-ink-soft">{report.executive_summary}</p>
             </section>
-          )}
 
-          {/* Key Findings */}
-          {currentReport?.key_findings && (
-            <section className="space-y-4">
-              <h2 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                <TrendingUp className="w-6 h-6 text-emerald-600" />
-                Key Findings
-              </h2>
-              <div className="grid md:grid-cols-2 gap-4">
-                {currentReport.key_findings.map((finding: string, i: number) => (
-                  <div key={i} className="flex items-start gap-3 bg-white border border-gray-100 p-4 rounded-xl shadow-sm">
-                    <span className="flex-shrink-0 w-8 h-8 flex items-center justify-center bg-emerald-100 text-emerald-700 rounded-full text-sm font-bold">
-                      {i + 1}
-                    </span>
-                    <p className="text-gray-700">{finding}</p>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+            <div className="grid gap-10 md:grid-cols-2">
+              <section>
+                <h2 className="mb-3 text-lg font-semibold text-ink">Key findings</h2>
+                <ol className="space-y-3">
+                  {(report.key_findings || []).map((f: string, i: number) => (
+                    <li key={i} className="flex gap-3 text-sm leading-relaxed text-ink-soft">
+                      <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-zinc-100 text-[11px] font-semibold text-ink-muted">{i + 1}</span>
+                      {f}
+                    </li>
+                  ))}
+                </ol>
+              </section>
+              <section>
+                <h2 className="mb-3 text-lg font-semibold text-ink">Recommendations</h2>
+                <ul className="space-y-3">
+                  {(report.recommendations || []).map((r: string, i: number) => (
+                    <li key={i} className="rounded-lg border-l-2 border-accent-500 bg-accent-50/50 py-2 pl-3 pr-2 text-sm leading-relaxed text-ink-soft">
+                      {r}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            </div>
 
-          {/* Recommendations */}
-          {currentReport?.recommendations && (
-            <section className="space-y-4 print:break-before-page">
-              <h2 className="text-2xl font-bold text-gray-900 flex items-center gap-3">
-                <CheckCircle className="w-6 h-6 text-amber-600" />
-                Strategic Recommendations
-              </h2>
-              <ul className="space-y-3">
-                {currentReport.recommendations.map((rec: string, i: number) => (
-                  <li key={i} className="flex items-start gap-4 p-4 bg-amber-50 rounded-xl border border-amber-100">
-                    <div className="mt-1 w-5 h-5 rounded-full border-2 border-amber-500 flex items-center justify-center flex-shrink-0">
-                      <div className="w-2.5 h-2.5 bg-amber-500 rounded-full" />
-                    </div>
-                    <span className="text-amber-900 font-medium">{rec}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <hr className="border-gray-100 my-8" />
-
-          {/* Detailed Analysis Section */}
-          <section className="space-y-12">
-            <h2 className="text-2xl font-bold text-gray-900 mb-8 border-b pb-4">Detailed Analysis</h2>
-
-            {charts.map((chart: any, index: number) => {
-              const element = renderChart(chart);
-              if (!element) return null;
-
-              const section = getSectionForIndex(index);
-
-              return (
-                <div key={index} className="break-inside-avoid print:break-inside-avoid scroll-mt-24">
-                  <div className="flex flex-col md:flex-row gap-8 items-start">
-
-                    {/* Visualization */}
-                    <div className="w-full md:w-1/2">
-                      <h3 className="text-lg font-bold text-gray-900 mb-4">{chart.title}</h3>
-                      {element}
-                      <p className="text-xs text-gray-400 mt-4 text-center italic">{chart.description}</p>
-                    </div>
-
-                    {/* Analysis Text */}
-                    <div className="w-full md:w-1/2 space-y-6 pt-2">
-                      <div>
-                        <h4 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-2">Analysis</h4>
-                        <p className="text-gray-700 leading-relaxed text-lg">
-                          {section?.analysis || "Analysis pending..."}
-                        </p>
+            <section className="space-y-10 print:break-before-page">
+              <h2 className="border-b border-zinc-100 pb-3 text-lg font-semibold text-ink">Detailed analysis</h2>
+              {charts.map((c, i) => {
+                if (c.type === 'kpi') return null;
+                const s = sectionFor(i);
+                return (
+                  <div key={c.id || i} className="grid gap-6 break-inside-avoid md:grid-cols-[1.25fr_1fr]">
+                    <div>
+                      <h3 className="text-[15px] font-semibold text-ink">{c.title}</h3>
+                      {c.description && <p className="mb-3 text-xs text-ink-muted">{c.description}</p>}
+                      <div className="h-[250px] rounded-xl border border-zinc-100 p-3">
+                        <ChartBody chart={c} />
                       </div>
-
-                      {section?.insight && (
-                        <div className="bg-blue-50 p-5 rounded-xl border border-blue-100">
-                          <h4 className="text-blue-800 font-bold mb-2 flex items-center gap-2">
-                            <Lightbulb className="w-4 h-4" />
-                            Business Insight
-                          </h4>
-                          <p className="text-blue-900">{section.insight}</p>
-                        </div>
+                    </div>
+                    <div className="space-y-3 pt-1">
+                      <p className="text-sm leading-relaxed text-ink-soft">{s?.analysis || c.insight || ''}</p>
+                      {s?.insight && (
+                        <p className="rounded-lg bg-zinc-50 p-3 text-sm leading-relaxed text-ink">
+                          <span className="mr-1 font-semibold text-accent-700">So what:</span>{s.insight}
+                        </p>
                       )}
                     </div>
                   </div>
-                  {index < charts.length - 1 && <div className="h-px bg-gray-100 my-12" />}
-                </div>
-              );
-            })}
-          </section>
+                );
+              })}
+            </section>
 
-          {/* Footer */}
-          <div className="text-center text-gray-400 text-xs pt-12 border-t mt-12">
-            <p>Generated by Intelligent BI Agent • Confidential</p>
+            <footer className="border-t border-zinc-100 pt-6 text-center text-xs text-ink-faint">
+              Figures computed from {formatValue(charts.length, 'number')} visuals on the source data · Confidential
+            </footer>
           </div>
-
-        </div>
-      </div>
+        )}
+      </article>
     </div>
   );
 };

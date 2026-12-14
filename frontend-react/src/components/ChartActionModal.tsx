@@ -1,112 +1,100 @@
 import React, { useState } from 'react';
-import { Modal } from './Modal';
-import { RefreshCw, Wrench, CheckCircle2, Send, Loader2 } from 'lucide-react';
-import { chartAction } from '../services/api';
-import { useStore } from '../store/useStore';
+import { CheckCircle2, Loader2, RefreshCw, Send, Wrench } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Modal } from './Modal';
+import { ChartBody } from './charts/Charts';
+import { chartAction, errorMessage } from '../services/api';
+import { useStore } from '../store/useStore';
+
+type Action = 'regenerate' | 'fix' | 'verify' | 'custom';
 
 interface ChartActionModalProps {
   isOpen: boolean;
   onClose: () => void;
   chartIndex: number;
-  chartTitle: string;
+  chart: any;
   sessionId: string | null;
   tableName?: string;
   onChartUpdated: (newChart: any) => void;
 }
 
-export const ChartActionModal: React.FC<ChartActionModalProps> = ({
-  isOpen,
-  onClose,
-  chartIndex,
-  chartTitle,
-  sessionId,
-  tableName,
-  onChartUpdated,
-}) => {
-  const { setErrorPopup } = useStore();
-  const [userRequest, setUserRequest] = useState('');
-  const [loading, setLoading] = useState(false);
+const ACTIONS: { id: Exclude<Action, 'custom'>; label: string; hint: string; icon: React.ElementType }[] = [
+  { id: 'regenerate', label: 'Try another view', hint: 'A different angle on the same question', icon: RefreshCw },
+  { id: 'fix', label: 'Fix', hint: 'Repair wrong columns or aggregation', icon: Wrench },
+  { id: 'verify', label: 'Verify', hint: 'Check the chart answers its title', icon: CheckCircle2 },
+];
 
-  const handleAction = async (action: 'regenerate' | 'fix' | 'verify' | 'custom') => {
+export const ChartActionModal: React.FC<ChartActionModalProps> = ({
+  isOpen, onClose, chartIndex, chart, sessionId, tableName, onChartUpdated,
+}) => {
+  const { dataDictionary } = useStore();
+  const [request, setRequest] = useState('');
+  const [busy, setBusy] = useState<Action | null>(null);
+
+  const run = async (action: Action) => {
     if (!sessionId) {
-      setErrorPopup('No session found.');
+      toast.error('Your data session has expired. Please re-upload the data.');
       return;
     }
-    const request = action === 'custom' ? userRequest : undefined;
-    if (action === 'custom' && !userRequest.trim()) {
-      setErrorPopup('Please enter your request.');
-      return;
-    }
-    setLoading(true);
+    if (action === 'custom' && !request.trim()) return;
+    setBusy(action);
     try {
-      const result = await chartAction(sessionId, chartIndex, action, request, tableName);
-      const newChart = result.chart;
-      if (newChart) {
-        onChartUpdated(newChart);
-        toast.success('Chart updated successfully!');
-        setUserRequest('');
-        onClose();
-      } else {
-        setErrorPopup('No chart returned.');
-      }
-    } catch (error: any) {
-      const msg = error.response?.data?.detail || error.message || 'Action failed';
-      setErrorPopup(typeof msg === 'string' ? msg : 'Action failed');
+      const res = await chartAction(sessionId, chartIndex, action, action === 'custom' ? request : undefined, tableName, dataDictionary, chart);
+      if (!res.chart) throw new Error('No chart returned');
+      onChartUpdated(res.chart);
+      toast.success('Chart updated');
+      setRequest('');
+      onClose();
+    } catch (err) {
+      toast.error(await errorMessage(err, 'The chart could not be updated'));
     } finally {
-      setLoading(false);
+      setBusy(null);
     }
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={`Chart: ${chartTitle}`} size="md">
-      <div className="space-y-4 text-gray-800">
-        <p className="text-sm text-gray-600">
-          Ask for something specific, regenerate this chart, fix it, or verify it.
-        </p>
-        <div>
-          <label className="block text-sm font-medium text-gray-700 mb-2">Your request (optional for buttons)</label>
-          <textarea
-            value={userRequest}
-            onChange={(e) => setUserRequest(e.target.value)}
-            placeholder="e.g. Show only top 10 categories, use a different color scheme, add a trend line..."
-            className="w-full p-3 border border-gray-300 rounded-lg resize-none"
-            rows={3}
-          />
+    <Modal isOpen={isOpen} onClose={onClose} title="Edit chart with AI" size="lg">
+      <div className="grid gap-6 md:grid-cols-[1.2fr_1fr]">
+        <div className="rounded-xl border border-zinc-200 p-4">
+          <div className="mb-3 truncate text-sm font-semibold text-ink">{chart?.title}</div>
+          <div className="h-[240px]">
+            <ChartBody chart={chart} />
+          </div>
         </div>
-        <div className="flex flex-wrap gap-3">
-          <button
-            onClick={() => handleAction('regenerate')}
-            disabled={loading}
-            className="flex items-center gap-2 bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            Regenerate
-          </button>
-          <button
-            onClick={() => handleAction('fix')}
-            disabled={loading}
-            className="flex items-center gap-2 bg-amber-600 text-white px-4 py-2 rounded-lg hover:bg-amber-700 disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Wrench className="w-4 h-4" />}
-            Fix
-          </button>
-          <button
-            onClick={() => handleAction('verify')}
-            disabled={loading}
-            className="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-            Verify
-          </button>
-          <button
-            onClick={() => handleAction('custom')}
-            disabled={loading || !userRequest.trim()}
-            className="flex items-center gap-2 bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            Submit request
-          </button>
+        <div className="space-y-4">
+          <div>
+            <label className="label">Describe the change</label>
+            <textarea
+              className="textarea h-24"
+              value={request}
+              onChange={(e) => setRequest(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) run('custom');
+              }}
+              placeholder="e.g. Show the top 10 only, split by region, switch to a line chart…"
+              maxLength={2000}
+            />
+            <button className="btn btn-accent mt-2 w-full" onClick={() => run('custom')} disabled={!!busy || !request.trim()}>
+              {busy === 'custom' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
+              Apply change
+            </button>
+          </div>
+          <div className="space-y-1.5 border-t border-zinc-100 pt-4">
+            {ACTIONS.map(({ id, label, hint, icon: Icon }) => (
+              <button
+                key={id}
+                onClick={() => run(id)}
+                disabled={!!busy}
+                className="flex w-full items-center gap-3 rounded-lg border border-zinc-200 px-3 py-2 text-left transition-colors hover:border-zinc-300 hover:bg-zinc-50 disabled:opacity-60"
+              >
+                {busy === id ? <Loader2 className="h-4 w-4 animate-spin text-ink-muted" /> : <Icon className="h-4 w-4 text-ink-muted" />}
+                <span>
+                  <span className="block text-sm font-medium text-ink">{label}</span>
+                  <span className="block text-xs text-ink-muted">{hint}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </Modal>

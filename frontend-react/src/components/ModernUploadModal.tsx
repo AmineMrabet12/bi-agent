@@ -317,7 +317,7 @@ export const ModernUploadModal: React.FC = () => {
                                             ) : (
                                                 <div className="flex gap-3">
                                                     <button onClick={() => setFile(null)} className="px-4 py-2 text-slate-600 hover:bg-slate-100 rounded-lg text-sm font-medium">Remove</button>
-                                                    <button onClick={() => handleFileUpload(false)} className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all text-sm font-medium">
+                                                    <button onClick={() => handleFileUpload(false)} className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 hover: transition-all text-sm font-medium">
                                                         Process File
                                                     </button>
                                                 </div>
@@ -351,7 +351,7 @@ export const ModernUploadModal: React.FC = () => {
                                             <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Username</label><input value={username} onChange={e => setUsername(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm" /></div>
                                             <div><label className="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Password</label><input type="password" value={password} onChange={e => setPassword(e.target.value)} className="w-full px-4 py-2.5 bg-slate-50 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all text-sm" /></div>
                                         </div>
-                                        <button onClick={handleTestConnection} disabled={loading} className="w-full bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all flex items-center justify-center gap-2 py-3">
+                                        <button onClick={handleTestConnection} disabled={loading} className="w-full bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover: transition-all flex items-center justify-center gap-2 py-3">
                                             {loading ? <Loader2 className="animate-spin" /> : 'Connect & List Databases'}
                                         </button>
                                     </div>
@@ -397,7 +397,7 @@ export const ModernUploadModal: React.FC = () => {
                                             </div>
                                         )}
 
-                                        <button onClick={() => handleSqlUpload(false)} disabled={loading || selectedTables.length === 0} className="w-full bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all flex items-center justify-center gap-2 py-3">
+                                        <button onClick={() => handleSqlUpload(false)} disabled={loading || selectedTables.length === 0} className="w-full bg-blue-600 text-white font-semibold rounded-lg shadow-lg hover:bg-blue-700 hover: transition-all flex items-center justify-center gap-2 py-3">
                                             {loading ? <Loader2 className="animate-spin" /> : `Import ${selectedTables.length} Tables`}
                                         </button>
                                     </div>

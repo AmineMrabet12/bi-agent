@@ -111,12 +111,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
         <div className="fixed inset-0 bg-gray-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4 sm:p-6 opacity-100 transition-opacity">
             <div className="bg-white/95 backdrop-blur-xl border border-white/20 rounded-3xl w-full max-w-[440px] shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-300 ease-out">
                 {/* Header Decoration */}
-                <div className="h-2 w-full bg-gradient-to-r from-purple-500 via-blue-500 to-indigo-500" />
+                <div className="h-2 w-full bg-accent-600" />
 
                 <div className="p-8">
                     <div className="flex justify-between items-start mb-8">
                         <div>
-                            <h2 className="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-br from-gray-900 to-gray-600 mb-2">
+                            <h2 className="text-3xl font-extrabold text-ink mb-2">
                                 {isSignIn ? 'Welcome Back' : 'Create Account'}
                             </h2>
                             <p className="text-sm text-gray-500 font-medium">

@@ -1,214 +1,144 @@
-import React, { useState } from 'react';
-import Plot from 'react-plotly.js';
-import { Modal } from './Modal';
-import { BarChart3, Loader2, SkipForward, Database, Columns, AlertCircle, Copy, HardDrive } from 'lucide-react';
-import { getDataQuality } from '../services/api';
-import { useStore } from '../store/useStore';
+import React, { useEffect, useState } from 'react';
+import { Loader2, ShieldCheck, SkipForward } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Modal } from './Modal';
+import { ChartCard, isLegacyChart } from './charts/Charts';
+import { errorMessage, getDataQuality } from '../services/api';
+import { useStore } from '../store/useStore';
+
+const Stat: React.FC<{ label: string; value: string; tone?: 'warn' }> = ({ label, value, tone }) => (
+  <div className="rounded-xl border border-zinc-200 bg-white px-4 py-3">
+    <div className="text-xs font-medium text-ink-muted">{label}</div>
+    <div className={`mt-1 text-xl font-semibold tabular-nums ${tone === 'warn' ? 'text-amber-700' : 'text-ink'}`}>{value}</div>
+  </div>
+);
+
+const ScoreRing: React.FC<{ label: string; value: number }> = ({ label, value }) => {
+  const r = 22;
+  const c = 2 * Math.PI * r;
+  const v = Math.max(0, Math.min(100, value));
+  const color = v >= 90 ? '#008a17' : v >= 70 ? '#c27c00' : '#d92d20';
+  return (
+    <div className="flex items-center gap-3 rounded-xl border border-zinc-200 bg-white px-4 py-3">
+      <svg width={54} height={54} className="-rotate-90">
+        <circle cx={27} cy={27} r={r} fill="none" stroke="#f4f4f5" strokeWidth={5} />
+        <circle
+          cx={27} cy={27} r={r} fill="none" stroke={color} strokeWidth={5} strokeLinecap="round"
+          strokeDasharray={`${(v / 100) * c} ${c}`}
+          style={{ transition: 'stroke-dasharray 1s cubic-bezier(.2,.8,.2,1)' }}
+        />
+      </svg>
+      <div>
+        <div className="text-lg font-semibold tabular-nums text-ink">{Math.round(v)}%</div>
+        <div className="text-xs text-ink-muted">{label}</div>
+      </div>
+    </div>
+  );
+};
 
 export const DataQualityModal: React.FC = () => {
-  const { sessionId, tableNames, isMultiTable, selectedTable, currentStep, setCurrentStep, updateStepStatus, setErrorPopup, dataQualityResults, setDataQualityResult } = useStore();
+  const {
+    sessionId, tableNames, isMultiTable, selectedTable, currentStep, setCurrentStep, updateStepStatus,
+    setErrorPopup, dataQualityResults, setDataQualityResult, dataDictionary,
+  } = useStore();
   const [loading, setLoading] = useState(false);
-
   const isOpen = currentStep === 2;
-  const tableName = isMultiTable ? (selectedTable || tableNames[0]) : undefined;
+  const tableName = isMultiTable ? selectedTable || tableNames[0] : undefined;
+  const dataKey = tableName || tableNames[0] || 'default';
+  const stored = dataQualityResults?.[dataKey];
+  const [data, setData] = useState<any>(stored || null);
 
-  // Use persistent data from store if available
-  const dataKey = tableName || (tableNames[0] || 'default');
-  const persistentData = dataQualityResults?.[dataKey];
-  const [localData, setLocalData] = useState<{ summary: any; charts: any[] } | null>(null);
+  useEffect(() => setData(stored || null), [stored]);
 
-  React.useEffect(() => {
-    if (persistentData) {
-      setLocalData(persistentData);
-    } else {
-      setLocalData(null);
-    }
-  }, [persistentData]);
-
-  const onClose = () => {
-    setCurrentStep(-1);
-  };
-
-  const handleGenerate = async () => {
+  const generate = async () => {
     if (!sessionId) {
       setErrorPopup('No session found. Please upload data first.');
       return;
     }
     setLoading(true);
     try {
-      const result = await getDataQuality(sessionId, tableName);
-      const newData = { summary: result.summary, charts: result.charts || [] };
-      setLocalData(newData);
-      setDataQualityResult(newData, dataKey);
+      const res = await getDataQuality(sessionId, tableName, dataDictionary);
+      const next = { summary: res.summary, scores: res.scores, charts: res.charts || [] };
+      setData(next);
+      setDataQualityResult(next, dataKey);
       updateStepStatus('data_quality', 'completed');
-      toast.success('Data quality report generated.');
-    } catch (error: any) {
-      const msg = error.response?.data?.detail || error.message || 'Failed to generate data quality visuals';
-      setErrorPopup(typeof msg === 'string' ? msg : JSON.stringify(msg));
+    } catch (err) {
+      setErrorPopup(await errorMessage(err, 'Failed to analyse data quality'));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSkip = () => {
+  const skip = () => {
     updateStepStatus('data_quality', 'skipped');
     setCurrentStep(-1);
-    toast.success('Data Quality step skipped.');
+    toast.success('Data quality step skipped');
   };
 
-  const summary = localData?.summary;
-  const charts = localData?.charts || [];
-  const shape = summary?.shape || [0, 0];
-  const rows = Number(shape[0]) || 0;
-  const cols = Number(shape[1]) || 0;
-  const missingValues = summary?.missing_values || {};
-  const totalMissing = Object.values(missingValues).reduce((s: number, v: any) => s + (Number(v) || 0), 0);
+  const summary = data?.summary;
+  const [rows, cols] = (summary?.shape || [0, 0]).map((n: any) => Number(n) || 0);
+  const missing = Object.values(summary?.missing_values || {}).reduce((s: number, v: any) => s + (Number(v) || 0), 0);
   const duplicates = Number(summary?.duplicates) || 0;
-  const memoryBytes = Number(summary?.memory_usage) || 0;
-  const memoryMB = (memoryBytes / (1024 * 1024)).toFixed(2);
-
-  const renderChart = (chart: any, index: number) => {
-    const { title, description, data } = chart;
-
-    const CommonContainer = ({ children }: { children: React.ReactNode }) => (
-      <div className="bg-white rounded-xl border border-gray-100 p-6 shadow-sm hover:shadow-md transition-all h-[350px] flex flex-col">
-        <h3 className="text-lg font-semibold text-gray-800 mb-1">{title}</h3>
-        {description && <p className="text-sm text-gray-400 mb-4 truncate">{description}</p>}
-        <div className="flex-1 w-full min-h-0">
-          {children}
-        </div>
-      </div>
-    );
-
-    if (!data) {
-      return (
-        <CommonContainer key={index}>
-          <div className="flex items-center justify-center h-full text-gray-400 text-sm">
-            No data available
-          </div>
-        </CommonContainer>
-      );
-    }
-
-    const chartData = data?.data || data;
-    const chartLayout = data?.layout || {};
-
-    return (
-      <CommonContainer key={index}>
-        <Plot
-          data={chartData}
-          layout={{
-            ...chartLayout,
-            autosize: true,
-            margin: { t: 30, r: 20, l: 40, b: 40 },
-            showlegend: true,
-            legend: { orientation: 'h', y: -0.2 },
-            font: { family: 'Inter, sans-serif', color: '#374151' },
-            paper_bgcolor: 'rgba(0,0,0,0)',
-            plot_bgcolor: 'rgba(0,0,0,0)',
-          }}
-          useResizeHandler={true}
-          style={{ width: "100%", height: "100%" }}
-          config={{ displayModeBar: false, responsive: true }}
-        />
-      </CommonContainer>
-    );
-  };
+  const scores: Record<string, number> = data?.scores || {};
+  const charts = (data?.charts || []).filter((c: any) => !isLegacyChart(c));
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Data Quality" size="xl">
-      <div className="space-y-6">
-        {!sessionId ? (
-          <p className="text-gray-600">Upload data first to analyze data quality.</p>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-3">
-              <button
-                type="button"
-                onClick={handleGenerate}
-                disabled={loading}
-                className="flex items-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold px-4 py-2 rounded-lg disabled:opacity-50"
-              >
-                {loading ? <Loader2 className="w-5 h-5 animate-spin" /> : <BarChart3 className="w-5 h-5" />}
-                {loading ? 'Generating...' : 'Generate visuals'}
-              </button>
-              <button
-                type="button"
-                onClick={handleSkip}
-                className="flex items-center gap-2 bg-gray-200 hover:bg-gray-300 text-gray-800 font-semibold px-4 py-2 rounded-lg"
-              >
-                <SkipForward className="w-5 h-5" />
-                Skip this step
-              </button>
-              {isMultiTable && tableNames.length > 1 && (
-                <span className="text-sm text-gray-500">
-                  Table: <strong>{tableName}</strong>
-                </span>
-              )}
+    <Modal isOpen={isOpen} onClose={() => setCurrentStep(-1)} title="Data quality" size="xl">
+      {!sessionId ? (
+        <p className="muted">Upload data first to analyse its quality.</p>
+      ) : (
+        <div className="space-y-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={generate} disabled={loading} className="btn btn-accent">
+              {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <ShieldCheck className="h-4 w-4" />}
+              {data ? 'Re-run analysis' : 'Analyse quality'}
+            </button>
+            <button onClick={skip} className="btn btn-ghost">
+              <SkipForward className="h-4 w-4" /> Skip step
+            </button>
+            {isMultiTable && <span className="badge ml-auto">Table: {tableName}</span>}
+          </div>
+
+          {loading && (
+            <div className="grid gap-4 md:grid-cols-2">
+              {[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-[300px] rounded-xl" />)}
             </div>
+          )}
 
-            {loading && (
-              <div className="flex items-center justify-center py-12">
-                <Loader2 className="w-10 h-10 animate-spin text-blue-500" />
+          {!loading && !data && (
+            <div className="rounded-xl border border-dashed border-zinc-200 px-6 py-12 text-center">
+              <ShieldCheck className="mx-auto mb-3 h-6 w-6 text-ink-faint" />
+              <p className="text-sm font-medium text-ink">Check completeness, duplicates and type consistency</p>
+              <p className="muted mt-1">Claude picks the quality views that matter for this dataset.</p>
+            </div>
+          )}
+
+          {!loading && data && (
+            <>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                <Stat label="Rows" value={rows.toLocaleString()} />
+                <Stat label="Columns" value={cols.toLocaleString()} />
+                <Stat label="Missing cells" value={missing.toLocaleString()} tone={missing ? 'warn' : undefined} />
+                <Stat label="Duplicate rows" value={duplicates.toLocaleString()} tone={duplicates ? 'warn' : undefined} />
               </div>
-            )}
-
-            {!loading && localData && (
-              <>
-                {/* Summary cards */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
-                  <div className="bg-blue-50 rounded-xl p-4 border border-blue-100 flex items-center gap-3">
-                    <Database className="w-8 h-8 text-blue-600" />
-                    <div>
-                      <p className="text-xs font-medium text-blue-800 uppercase">Rows</p>
-                      <p className="text-xl font-bold text-blue-900">{rows.toLocaleString()}</p>
-                    </div>
-                  </div>
-                  <div className="bg-green-50 rounded-xl p-4 border border-green-100 flex items-center gap-3">
-                    <Columns className="w-8 h-8 text-green-600" />
-                    <div>
-                      <p className="text-xs font-medium text-green-800 uppercase">Columns</p>
-                      <p className="text-xl font-bold text-green-900">{cols.toLocaleString()}</p>
-                    </div>
-                  </div>
-                  <div className="bg-amber-50 rounded-xl p-4 border border-amber-100 flex items-center gap-3">
-                    <AlertCircle className="w-8 h-8 text-amber-600" />
-                    <div>
-                      <p className="text-xs font-medium text-amber-800 uppercase">Missing</p>
-                      <p className="text-xl font-bold text-amber-900">{totalMissing.toLocaleString()}</p>
-                    </div>
-                  </div>
-                  <div className="bg-purple-50 rounded-xl p-4 border border-purple-100 flex items-center gap-3">
-                    <Copy className="w-8 h-8 text-purple-600" />
-                    <div>
-                      <p className="text-xs font-medium text-purple-800 uppercase">Duplicates</p>
-                      <p className="text-xl font-bold text-purple-900">{duplicates.toLocaleString()}</p>
-                    </div>
-                  </div>
-                  <div className="bg-indigo-50 rounded-xl p-4 border border-indigo-100 flex items-center gap-3">
-                    <HardDrive className="w-8 h-8 text-indigo-600" />
-                    <div>
-                      <p className="text-xs font-medium text-indigo-800 uppercase">Memory</p>
-                      <p className="text-xl font-bold text-indigo-900">{memoryMB} MB</p>
-                    </div>
-                  </div>
+              {Object.keys(scores).length > 0 && (
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+                  {Object.entries(scores).map(([k, v]) => <ScoreRing key={k} label={k} value={Number(v)} />)}
                 </div>
-
-                {/* Charts */}
-                {charts.length > 0 && (
-                  <div className="space-y-6">
-                    <h3 className="text-lg font-semibold text-gray-800">Visualizations</h3>
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                      {charts.map((chart: any, idx: number) => renderChart(chart, idx))}
+              )}
+              {charts.length > 0 && (
+                <div className="grid gap-4 lg:grid-cols-2">
+                  {charts.map((c: any, i: number) => (
+                    <div key={c.id || i} className={c.span === 2 ? 'lg:col-span-2' : ''}>
+                      <ChartCard chart={c} index={i} height={260} />
                     </div>
-                  </div>
-                )}
-              </>
-            )}
-          </>
-        )}
-      </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      )}
     </Modal>
   );
 };

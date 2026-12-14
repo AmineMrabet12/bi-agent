@@ -186,12 +186,12 @@ export const ModelingModal: React.FC = () => {
 
         if (result.schema_suggestion) {
           setModelSchema(result.schema_suggestion);
-          toast.success('AI Agent suggested a schema structure!', { icon: '🧠' });
+          toast.success('AI Agent suggested a schema structure!');
         }
 
-        toast.success(`AI Agent detected ${newEdges.length} relationships!`, { icon: '🤖' });
+        toast.success(`AI Agent detected ${newEdges.length} relationships!`);
       } else {
-        toast('No obvious relationships detected.', { icon: 'ℹ️' });
+        toast('No obvious relationships detected.');
       }
       setAutoModelingStatus('completed');
     } catch (error) {
@@ -270,7 +270,7 @@ export const ModelingModal: React.FC = () => {
         return e;
       })
     );
-    toast(event.shiftKey ? `Cardinality: ${nextCardinality.replace(/_/g, ':')}` : `Join Type: ${nextJoinType}`, { icon: '🔄' });
+    toast(event.shiftKey ? `Cardinality: ${nextCardinality.replace(/_/g, ':')}` : `Join Type: ${nextJoinType}`);
   };
 
   const handleSaveModel = async () => {
@@ -408,7 +408,7 @@ export const ModelingModal: React.FC = () => {
                 <button
                   onClick={handleSaveModel}
                   disabled={loading}
-                  className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 hover:shadow-blue-500/25 transition-all flex items-center gap-2 text-sm font-medium disabled:opacity-50"
+                  className="px-6 py-2 bg-blue-600 text-white rounded-lg shadow-lg hover:bg-blue-700 transition-all flex items-center gap-2 text-sm font-medium disabled:opacity-50"
                 >
                   {loading ? <Loader2 className="animate-spin w-4 h-4" /> : <><Save className="w-4 h-4" /> Save Data Model</>}
                 </button>

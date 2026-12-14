@@ -1,504 +1,438 @@
-import math
-import pandas as pd
-import numpy as np
-from typing import Dict, Any, Optional, List, Tuple
-import json
-from sqlalchemy import create_engine, text
+"""Data ingestion (files + SQL), profiling and cleaning."""
+from __future__ import annotations
+
 import io
+import ipaddress
+import math
+import re
+import socket
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+import pandas as pd
+from fastapi import HTTPException
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import URL, Engine, make_url
+from sqlalchemy.exc import ArgumentError
+
+from config import settings
+
 
 def convert_numpy_types(obj):
-    """Recursively convert numpy types to native Python types for JSON serialization"""
-    if isinstance(obj, (np.integer, np.int64, np.int32, np.int16, np.int8)):
+    """Recursively convert numpy / pandas values into JSON-safe Python values."""
+    if isinstance(obj, (np.integer,)):
         return int(obj)
-    elif isinstance(obj, (np.floating, np.float64, np.float32, np.float16)):
+    if isinstance(obj, (np.floating, float)):
         v = float(obj)
         return None if (math.isnan(v) or math.isinf(v)) else v
-    elif isinstance(obj, float):
-        return None if (math.isnan(obj) or math.isinf(obj)) else obj
-    elif isinstance(obj, np.bool_):
+    if isinstance(obj, np.bool_):
         return bool(obj)
-    elif isinstance(obj, np.ndarray):
-        return [convert_numpy_types(item) for item in obj.tolist()]
-    elif isinstance(obj, pd.Timestamp):
+    if isinstance(obj, np.ndarray):
+        return [convert_numpy_types(i) for i in obj.tolist()]
+    if isinstance(obj, pd.Timestamp):
         return obj.isoformat() if pd.notna(obj) else None
-    elif hasattr(obj, 'isoformat'):  # Handle datetime objects
+    if hasattr(obj, "isoformat"):
         return obj.isoformat()
-    elif isinstance(obj, dict):
-        return {str(key): convert_numpy_types(value) for key, value in obj.items()}
-    elif isinstance(obj, (list, tuple)):
-        return [convert_numpy_types(item) for item in obj]
-    elif pd.isna(obj):
-        return None
-    else:
-        return obj
+    if isinstance(obj, dict):
+        return {str(k): convert_numpy_types(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [convert_numpy_types(i) for i in obj]
+    try:
+        if pd.isna(obj):
+            return None
+    except (TypeError, ValueError):
+        pass
+    return obj
+
+
+def records(df: pd.DataFrame, limit: Optional[int] = None) -> List[Dict[str, Any]]:
+    part = df if limit is None else df.head(limit)
+    return convert_numpy_types(part.to_dict(orient="records"))
+
+
+# ---------------------------------------------------------------------------
+# SQL safety
+# ---------------------------------------------------------------------------
+_DRIVERS = {
+    "postgresql": "postgresql+psycopg2",
+    "postgres": "postgresql+psycopg2",
+    "mysql": "mysql+pymysql",
+    "mssql": "mssql+pyodbc",
+}
+_ALLOWED_DRIVERNAMES = {"postgresql", "postgresql+psycopg2", "mysql", "mysql+pymysql", "mssql+pyodbc"}
+_METADATA_NETS = [ipaddress.ip_network("169.254.0.0/16"), ipaddress.ip_network("fd00:ec2::/32")]
+
+
+def _check_host(host: Optional[str]) -> None:
+    if not host:
+        raise HTTPException(status_code=400, detail="A database host is required.")
+    if settings.sql_allowed_hosts and host.lower() not in {h.lower() for h in settings.sql_allowed_hosts}:
+        raise HTTPException(status_code=403, detail="This database host is not on the allowed list.")
+    try:
+        infos = socket.getaddrinfo(host, None)
+    except socket.gaierror:
+        raise HTTPException(status_code=400, detail="Host not found: please check the host address.")
+    for info in infos:
+        ip = ipaddress.ip_address(info[4][0])
+        # Cloud metadata endpoints are never a legitimate database.
+        if any(ip in net for net in _METADATA_NETS):
+            raise HTTPException(status_code=403, detail="This database host is not allowed.")
+        if not settings.sql_allow_private_hosts and (ip.is_private or ip.is_loopback or ip.is_reserved):
+            raise HTTPException(status_code=403, detail="Private network database hosts are disabled on this server.")
+
+
+def safe_url(connection_string: str, db_type: str = "postgresql", database: Optional[str] = None) -> URL:
+    try:
+        url = make_url(connection_string)
+    except ArgumentError:
+        raise HTTPException(status_code=400, detail="Invalid connection string.")
+    if url.drivername not in _ALLOWED_DRIVERNAMES:
+        raise HTTPException(status_code=400, detail="Only PostgreSQL, MySQL and SQL Server connections are supported.")
+    if url.drivername in _DRIVERS:
+        url = url.set(drivername=_DRIVERS[url.drivername])
+    _check_host(url.host)
+    # drop any driver options smuggled through the query string (e.g. init commands)
+    allowed_query = {k: v for k, v in url.query.items() if k in {"sslmode", "driver", "charset", "Encrypt", "TrustServerCertificate"}}
+    url = url.set(query=allowed_query)
+    if database is not None:
+        url = url.set(database=database)
+    return url
+
+
+def _engine(url: URL) -> Engine:
+    connect_args: Dict[str, Any] = {}
+    if url.drivername.startswith("postgresql"):
+        connect_args = {"connect_timeout": 10, "options": "-c default_transaction_read_only=on -c statement_timeout=60000"}
+    elif url.drivername.startswith("mysql"):
+        connect_args = {"connect_timeout": 10, "read_timeout": 60}
+    elif url.drivername.startswith("mssql"):
+        connect_args = {"timeout": 10}
+    return create_engine(url, connect_args=connect_args, pool_pre_ping=True, poolclass=None)
+
+
+def _friendly_db_error(e: Exception) -> str:
+    msg = str(e).lower()
+    if "authentication failed" in msg or "access denied" in msg or "password" in msg:
+        return "Authentication failed: please check the username and password."
+    if "could not translate host name" in msg or "name resolution" in msg or "unknown host" in msg:
+        return "Host not found: please check the host address."
+    if "refused" in msg:
+        return "Connection refused: please check the host and port."
+    if "timeout" in msg or "timed out" in msg:
+        return "Connection timed out: the server did not respond."
+    if "does not exist" in msg:
+        return "The database does not exist."
+    return "Could not connect to the database. Please check the connection details."
+
+
+_READ_ONLY_RE = re.compile(r"^\s*(select|with)\b", re.IGNORECASE)
+_FORBIDDEN_RE = re.compile(
+    r"\b(insert|update|delete|merge|drop|alter|create|truncate|grant|revoke|exec|execute|call|copy|"
+    r"attach|pragma|into\s+outfile|load_file|pg_read_file|pg_sleep|sleep|benchmark)\b",
+    re.IGNORECASE,
+)
+
+
+def validate_select(query: str) -> str:
+    q = re.sub(r"--[^\n]*|/\*.*?\*/", " ", query or "", flags=re.DOTALL).strip().rstrip(";").strip()
+    if not q or ";" in q:
+        raise HTTPException(status_code=400, detail="Provide a single SELECT query.")
+    if not _READ_ONLY_RE.match(q) or _FORBIDDEN_RE.search(q):
+        raise HTTPException(status_code=400, detail="Only read-only SELECT queries are allowed.")
+    return q
+
 
 class DataProcessor:
-    """Handles data ingestion from various sources"""
-    
+    # ------------------------------------------------------------------ files
     @staticmethod
-    def load_csv(file_path: str, **kwargs) -> pd.DataFrame:
-        """Load data from CSV file"""
-        return pd.read_csv(file_path, **kwargs)
-    
-    @staticmethod
-    def load_excel(file_path: str, sheet_name: Optional[str] = None, **kwargs) -> pd.DataFrame:
-        """Load data from Excel file"""
-        return pd.read_excel(file_path, sheet_name=sheet_name, **kwargs)
-    
-    @staticmethod
-    def load_sql(query: str, connection_string: str) -> pd.DataFrame:
-        """Load data from SQL database"""
-        engine = create_engine(connection_string)
-        return pd.read_sql(text(query), engine)
-    
-    @staticmethod
-    def test_connection(connection_string: str, db_type: str = "postgresql") -> Tuple[bool, str]:
-        """Test database connection. Returns (success, error_message)"""
-        try:
-            # For PostgreSQL, connect to 'postgres' database by default if no database specified
-            # PostgreSQL tries to connect to a database with the username if none is specified
-            test_connection_string = connection_string
-            if db_type.lower() in ["postgresql", "postgres"]:
-                # Check if database is already specified in connection string
-                # Format: postgresql://user:pass@host:port/dbname
-                # If there's no / after the port, no database is specified
-                if "@" in connection_string:
-                    # Split at @ to get the part after credentials
-                    after_at = connection_string.split("@", 1)[1]
-                    # Check if there's a database specified (after the last /)
-                    if "/" in after_at:
-                        # Database might be specified, check if it's just a trailing /
-                        parts = after_at.split("/", 1)
-                        if len(parts) == 2 and parts[1].strip():
-                            # Database is already specified
-                            test_connection_string = connection_string
-                        else:
-                            # Trailing slash but no database name
-                            test_connection_string = f"{connection_string}postgres"
-                    else:
-                        # No database specified, add 'postgres'
-                        test_connection_string = f"{connection_string}/postgres"
-                else:
-                    # No @ in connection string (unlikely but handle it)
-                    test_connection_string = connection_string
-            elif db_type.lower() == "mysql":
-                # For MySQL, we can connect without specifying a database
-                # But if there's a trailing slash, remove it
-                if connection_string.endswith("/"):
-                    test_connection_string = connection_string[:-1]
-            
-            engine = create_engine(test_connection_string)
-            with engine.connect() as conn:
-                conn.execute(text("SELECT 1"))
-            return True, ""
-        except Exception as e:
-            error_msg = str(e)
-            # Extract more user-friendly error messages
-            if "authentication failed" in error_msg.lower() or "password" in error_msg.lower():
-                return False, f"Authentication failed: Please check your username and password. {error_msg}"
-            elif "could not translate host name" in error_msg.lower() or "name resolution" in error_msg.lower():
-                return False, f"Host not found: Please check the host address. {error_msg}"
-            elif "connection refused" in error_msg.lower() or "refused" in error_msg.lower():
-                return False, f"Connection refused: Please check the host and port. {error_msg}"
-            elif "timeout" in error_msg.lower():
-                return False, f"Connection timeout: The server did not respond. {error_msg}"
-            elif "database" in error_msg.lower() and "does not exist" in error_msg.lower():
-                return False, f"Database error: {error_msg}"
-            else:
-                return False, f"Connection error: {error_msg}"
-    
-    @staticmethod
-    def list_databases(connection_string: str, db_type: str) -> List[str]:
-        """List available databases"""
-        try:
-            # Build connection string for listing databases
-            # For PostgreSQL, connect to 'postgres' database
-            # For MySQL, connect without database
-            if db_type.lower() == "mysql":
-                # Remove database from connection string if present
-                if "/" in connection_string:
-                    parts = connection_string.rsplit("/", 1)
-                    base_connection = parts[0]
-                else:
-                    base_connection = connection_string
-                engine = create_engine(base_connection)
-            elif db_type.lower() in ["postgresql", "postgres"]:
-                # Connect to 'postgres' database to list databases
-                # Check if database is already specified
-                if "@" in connection_string:
-                    after_at = connection_string.split("@", 1)[1]
-                    if "/" in after_at:
-                        parts = after_at.split("/", 1)
-                        if len(parts) == 2 and parts[1].strip():
-                            # Database is specified, replace with 'postgres'
-                            before_db = connection_string.rsplit("/", 1)[0]
-                            list_connection = f"{before_db}/postgres"
-                        else:
-                            # Trailing slash but no database name
-                            list_connection = f"{connection_string}postgres"
-                    else:
-                        # No database specified, add 'postgres'
-                        list_connection = f"{connection_string}/postgres"
-                else:
-                    list_connection = connection_string
-                engine = create_engine(list_connection)
-            else:
-                engine = create_engine(connection_string)
-            
-            with engine.connect() as conn:
-                if db_type.lower() == "mysql":
-                    result = conn.execute(text("SHOW DATABASES"))
-                    return [row[0] for row in result if row[0] not in ['information_schema', 'performance_schema', 'mysql', 'sys']]
-                elif db_type.lower() in ["postgresql", "postgres"]:
-                    result = conn.execute(text("SELECT datname FROM pg_database WHERE datistemplate = false"))
-                    return [row[0] for row in result]
-                elif db_type.lower() == "mssql":
-                    result = conn.execute(text("SELECT name FROM sys.databases WHERE name NOT IN ('master', 'tempdb', 'model', 'msdb')"))
-                    return [row[0] for row in result]
-                else:
-                    return []
-        except Exception as e:
-            raise Exception(f"Error listing databases: {str(e)}")
-    
-    @staticmethod
-    def _build_connection_string(base_connection: str, database: str, db_type: str) -> str:
-        """Build connection string with specific database"""
-        # Remove any existing database from connection string
-        # Format: scheme://user:pass@host:port/db?params
-        
-        # Find the scheme part (e.g., postgresql://, mysql+pymysql://)
-        if "://" not in base_connection:
-            # Invalid format, return as is
-            return base_connection
-        
-        scheme_part = base_connection.split("://", 1)[0] + "://"
-        rest = base_connection.split("://", 1)[1]
-        
-        if "@" in rest:
-            # Split at @ to separate credentials from host/db
-            parts = rest.split("@", 1)
-            credentials = parts[0]
-            host_and_db = parts[1]
-            
-            # Extract host:port (everything before the first /)
-            if "/" in host_and_db:
-                host_port = host_and_db.split("/", 1)[0]
-                # Check if there are query parameters in the remaining part
-                remaining = host_and_db.split("/", 1)[1]
-                if "?" in remaining:
-                    # Has query parameters, preserve them
-                    params = remaining.split("?", 1)[1]
-                    return f"{scheme_part}{credentials}@{host_port}/{database}?{params}"
-                else:
-                    return f"{scheme_part}{credentials}@{host_port}/{database}"
-            else:
-                # No database specified, check for query params
-                if "?" in host_and_db:
-                    host_port, params = host_and_db.split("?", 1)
-                    return f"{scheme_part}{credentials}@{host_port}/{database}?{params}"
-                else:
-                    return f"{scheme_part}{credentials}@{host_and_db}/{database}"
-        else:
-            # No credentials (unlikely but handle it)
-            if "/" in rest:
-                host_port = rest.split("/", 1)[0]
-                remaining = rest.split("/", 1)[1]
-                if "?" in remaining:
-                    params = remaining.split("?", 1)[1]
-                    return f"{scheme_part}{host_port}/{database}?{params}"
-                else:
-                    return f"{scheme_part}{host_port}/{database}"
-            else:
-                if "?" in rest:
-                    host_port, params = rest.split("?", 1)
-                    return f"{scheme_part}{host_port}/{database}?{params}"
-                else:
-                    return f"{scheme_part}{rest}/{database}"
-    
-    @staticmethod
-    def list_tables(connection_string: str, database: str, db_type: str) -> List[str]:
-        """List tables in a database"""
-        try:
-            # Build connection string with the selected database
-            db_connection = DataProcessor._build_connection_string(connection_string, database, db_type)
-            print(f"DEBUG: Building connection for database '{database}', type: {db_type}")
-            print(f"DEBUG: Original connection: {connection_string[:50]}...")
-            print(f"DEBUG: New connection: {db_connection[:50]}...")
-            
-            engine = create_engine(db_connection)
-            
-            with engine.connect() as conn:
-                if db_type.lower() == "mysql":
-                    result = conn.execute(text(f"SHOW TABLES FROM `{database}`"))
-                    tables = [row[0] for row in result]
-                    print(f"DEBUG: Found {len(tables)} MySQL tables")
-                    return tables
-                elif db_type.lower() in ["postgresql", "postgres"]:
-                    result = conn.execute(text("""
-                        SELECT table_name 
-                        FROM information_schema.tables 
-                        WHERE table_schema = 'public'
-                        ORDER BY table_name
-                    """))
-                    tables = [row[0] for row in result]
-                    print(f"DEBUG: Found {len(tables)} PostgreSQL tables")
-                    return tables
-                elif db_type.lower() == "mssql":
-                    result = conn.execute(text("""
-                        SELECT table_name 
-                        FROM information_schema.tables 
-                        WHERE table_type = 'BASE TABLE'
-                        ORDER BY table_name
-                    """))
-                    tables = [row[0] for row in result]
-                    print(f"DEBUG: Found {len(tables)} SQL Server tables")
-                    return tables
-                else:
-                    return []
-        except Exception as e:
-            import traceback
-            error_trace = traceback.format_exc()
-            print(f"ERROR in list_tables: {str(e)}")
-            print(f"Traceback: {error_trace}")
-            raise Exception(f"Error listing tables: {str(e)}")
-    
-    @staticmethod
-    def load_tables(connection_string: str, database: str, tables: List[str], db_type: str) -> Dict[str, pd.DataFrame]:
-        """Load data from multiple tables"""
-        try:
-            # Build connection string with the selected database
-            db_connection = DataProcessor._build_connection_string(connection_string, database, db_type)
-            engine = create_engine(db_connection)
-            result = {}
-            
-            with engine.connect() as conn:
-                for table in tables:
-                    # Use proper table quoting based on database type
-                    if db_type.lower() == "mysql":
-                        query = text(f"SELECT * FROM `{table}` LIMIT 1000")
-                    else:
-                        query = text(f'SELECT * FROM "{table}" LIMIT 1000')
-                    result[table] = pd.read_sql(query, conn)
-            
-            return result
-        except Exception as e:
-            raise Exception(f"Error loading tables: {str(e)}")
-    
-    @staticmethod
-    def get_table_schema(connection_string: str, database: str, table_name: str, db_type: str) -> Dict[str, str]:
-        """Get column names and types for a table"""
-        try:
-            db_connection = DataProcessor._build_connection_string(connection_string, database, db_type)
-            engine = create_engine(db_connection)
-            
-            with engine.connect() as conn:
-                if db_type.lower() == "mysql":
-                    query = text(f"DESCRIBE `{table_name}`")
-                    result = conn.execute(query)
-                    schema = {row[0]: row[1] for row in result}
-                elif db_type.lower() in ["postgresql", "postgres"]:
-                    query = text(f"""
-                        SELECT column_name, data_type 
-                        FROM information_schema.columns 
-                        WHERE table_name = '{table_name}' 
-                        ORDER BY ordinal_position
-                    """)
-                    result = conn.execute(query)
-                    schema = {row[0]: row[1] for row in result}
-                else:
-                    # Fallback: load a sample and infer schema
-                    query = text(f'SELECT * FROM "{table_name}" LIMIT 1')
-                    df = pd.read_sql(query, conn)
-                    schema = {col: str(dtype) for col, dtype in df.dtypes.items()}
-            
-            return schema
-        except Exception as e:
-            raise Exception(f"Error getting table schema: {str(e)}")
-    
-    @staticmethod
-    def join_tables(tables_storage: Dict[str, Dict], table_names: List[str], join_config: List[Dict[str, Any]], session_id: str) -> pd.DataFrame:
-        """Join multiple tables based on join configuration"""
-        try:
-            # Reconstruct DataFrames from storage
-            # tables_storage keys are like "{session_id}_{table_name}"
-            dataframes = {}
-            for table_name in table_names:
-                table_id = f"{session_id}_{table_name}"
-                if table_id in tables_storage:
-                    table_data = tables_storage[table_id]
-                    df_data = table_data["dataframe"]
-                    dataframes[table_name] = pd.DataFrame(df_data)
-                else:
-                    raise ValueError(f"Table '{table_name}' not found in storage")
-            
-            if not dataframes:
-                raise ValueError("No tables found in storage")
-            
-            # Start with the first table
-            result_df = dataframes[table_names[0]].copy()
-            
-            # Apply joins sequentially
-            for join_op in join_config:
-                left_table = join_op.get("left_table")
-                right_table = join_op.get("right_table")
-                left_key = join_op.get("left_key")
-                right_key = join_op.get("right_key")
-                join_type = join_op.get("join_type", "inner")  # inner, left, right, outer
-                
-                if right_table not in dataframes:
-                    raise ValueError(f"Table '{right_table}' not found")
-                
-                right_df = dataframes[right_table]
-                
-                # Handle column name conflicts with suffixes
-                # Only add suffix if there are overlapping column names (excluding join keys)
-                overlapping_cols = set(result_df.columns) & set(right_df.columns)
-                overlapping_cols.discard(left_key)
-                overlapping_cols.discard(right_key)
-                
-                if overlapping_cols:
-                    suffixes = (f"_{left_table}", f"_{right_table}")
-                else:
-                    suffixes = ("", "")
-                
-                # Perform the join
-                if join_type.lower() == "inner":
-                    result_df = result_df.merge(right_df, left_on=left_key, right_on=right_key, how="inner", suffixes=suffixes)
-                elif join_type.lower() == "left":
-                    result_df = result_df.merge(right_df, left_on=left_key, right_on=right_key, how="left", suffixes=suffixes)
-                elif join_type.lower() == "right":
-                    result_df = result_df.merge(right_df, left_on=left_key, right_on=right_key, how="right", suffixes=suffixes)
-                elif join_type.lower() == "outer":
-                    result_df = result_df.merge(right_df, left_on=left_key, right_on=right_key, how="outer", suffixes=suffixes)
-                else:
-                    raise ValueError(f"Unsupported join type: {join_type}")
-            
-            return result_df
-        except Exception as e:
-            raise Exception(f"Error joining tables: {str(e)}")
-    
-    @staticmethod
-    def load_from_bytes(data: bytes, file_type: str, **kwargs) -> pd.DataFrame:
-        """Load data from bytes (for file uploads)"""
+    def load_from_bytes(data: bytes, file_type: str) -> pd.DataFrame:
         if file_type == "csv":
-            return pd.read_csv(io.BytesIO(data), **kwargs)
-        elif file_type in ["xlsx", "xls"]:
-            return pd.read_excel(io.BytesIO(data), **kwargs)
+            last_error: Optional[Exception] = None
+            for encoding in ("utf-8-sig", "latin-1"):
+                try:
+                    df = pd.read_csv(io.BytesIO(data), sep=None, engine="python", encoding=encoding)
+                    break
+                except UnicodeDecodeError as e:
+                    last_error = e
+            else:
+                raise ValueError(f"Could not decode CSV file: {last_error}")
+        elif file_type in ("xlsx", "xls"):
+            df = pd.read_excel(io.BytesIO(data))
         else:
             raise ValueError(f"Unsupported file type: {file_type}")
-    
+        if len(df) > settings.max_rows:
+            raise HTTPException(status_code=413, detail=f"File has more than {settings.max_rows:,} rows.")
+        df.columns = DataProcessor._clean_column_names(df.columns)
+        return df
+
+    @staticmethod
+    def _clean_column_names(cols) -> List[str]:
+        out, seen = [], {}
+        for i, c in enumerate(cols):
+            name = str(c).strip() or f"column_{i + 1}"
+            if name.lower().startswith("unnamed:"):
+                name = f"column_{i + 1}"
+            base, n = name, seen.get(name, 0)
+            while name in seen:
+                n += 1
+                name = f"{base}_{n}"
+            seen[base] = n
+            seen[name] = 0
+            out.append(name)
+        return out
+
+    # -------------------------------------------------------------------- SQL
+    @staticmethod
+    def test_connection(connection_string: str, db_type: str = "postgresql") -> Tuple[bool, str]:
+        url = safe_url(connection_string, db_type)
+        if url.drivername.startswith("postgresql") and not url.database:
+            url = url.set(database="postgres")
+        try:
+            engine = _engine(url)
+            with engine.connect() as conn:
+                conn.execute(text("SELECT 1"))
+            engine.dispose()
+            return True, ""
+        except Exception as e:  # noqa: BLE001 - surfaced as a friendly message
+            return False, _friendly_db_error(e)
+
+    @staticmethod
+    def list_databases(connection_string: str, db_type: str) -> List[str]:
+        url = safe_url(connection_string, db_type)
+        if url.drivername.startswith("postgresql"):
+            url = url.set(database="postgres")
+            sql = "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY datname"
+        elif url.drivername.startswith("mysql"):
+            url = url.set(database=None)
+            sql = "SHOW DATABASES"
+        else:
+            sql = "SELECT name FROM sys.databases WHERE name NOT IN ('master','tempdb','model','msdb') ORDER BY name"
+        try:
+            engine = _engine(url)
+            with engine.connect() as conn:
+                rows = [r[0] for r in conn.execute(text(sql))]
+            engine.dispose()
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=_friendly_db_error(e))
+        hidden = {"information_schema", "performance_schema", "mysql", "sys"}
+        return [r for r in rows if r not in hidden]
+
+    @staticmethod
+    def _inspector_for(connection_string: str, database: str, db_type: str):
+        url = safe_url(connection_string, db_type, database=database)
+        engine = _engine(url)
+        return engine, inspect(engine)
+
+    @staticmethod
+    def list_tables(connection_string: str, database: str, db_type: str) -> List[str]:
+        try:
+            engine, insp = DataProcessor._inspector_for(connection_string, database, db_type)
+            names = sorted(insp.get_table_names()) + sorted(insp.get_view_names())
+            engine.dispose()
+            return names
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=_friendly_db_error(e))
+
+    @staticmethod
+    def get_table_schema(connection_string: str, database: str, table_name: str, db_type: str) -> Dict[str, str]:
+        try:
+            engine, insp = DataProcessor._inspector_for(connection_string, database, db_type)
+            known = set(insp.get_table_names()) | set(insp.get_view_names())
+            if table_name not in known:
+                raise HTTPException(status_code=404, detail="Table not found")
+            cols = {c["name"]: str(c["type"]) for c in insp.get_columns(table_name)}
+            engine.dispose()
+            return cols
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=_friendly_db_error(e))
+
+    @staticmethod
+    def load_tables(connection_string: str, database: str, tables: List[str], db_type: str) -> Dict[str, pd.DataFrame]:
+        engine, insp = DataProcessor._inspector_for(connection_string, database, db_type)
+        try:
+            known = set(insp.get_table_names()) | set(insp.get_view_names())
+            unknown = [t for t in tables if t not in known]
+            if unknown:
+                raise HTTPException(status_code=404, detail=f"Unknown table(s): {', '.join(unknown[:5])}")
+            quote = engine.dialect.identifier_preparer.quote
+            limit = settings.sql_row_limit
+            result = {}
+            with engine.connect() as conn:
+                for t in tables:
+                    if engine.dialect.name == "mssql":
+                        q = f"SELECT TOP {limit} * FROM {quote(t)}"
+                    else:
+                        q = f"SELECT * FROM {quote(t)} LIMIT {limit}"
+                    df = pd.read_sql(text(q), conn)
+                    df.columns = DataProcessor._clean_column_names(df.columns)
+                    result[t] = df
+            return result
+        except HTTPException:
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=_friendly_db_error(e))
+        finally:
+            engine.dispose()
+
+    @staticmethod
+    def load_sql(query: str, connection_string: str, db_type: str = "postgresql") -> pd.DataFrame:
+        q = validate_select(query)
+        url = safe_url(connection_string, db_type)
+        engine = _engine(url)
+        limit = settings.sql_row_limit
+        wrapped = (f"SELECT TOP {limit} * FROM ({q}) AS agent_bi_q" if engine.dialect.name == "mssql"
+                   else f"SELECT * FROM ({q}) AS agent_bi_q LIMIT {limit}")
+        try:
+            with engine.connect() as conn:
+                df = pd.read_sql(text(wrapped), conn)
+            df.columns = DataProcessor._clean_column_names(df.columns)
+            return df
+        except Exception as e:  # noqa: BLE001
+            raise HTTPException(status_code=400, detail=f"Query failed: {_friendly_db_error(e) if 'connect' in str(e).lower() else str(e).splitlines()[0][:200]}")
+        finally:
+            engine.dispose()
+
+    # ------------------------------------------------------------------ joins
+    @staticmethod
+    def join_tables(frames: Dict[str, pd.DataFrame], base_table: str, join_config: List[Dict[str, Any]]) -> pd.DataFrame:
+        if base_table not in frames:
+            raise HTTPException(status_code=404, detail=f"Table '{base_table}' not found")
+        result = frames[base_table].copy()
+        for op in join_config or []:
+            left, right = op.get("left_table"), op.get("right_table")
+            lk, rk = op.get("left_key"), op.get("right_key")
+            how = str(op.get("join_type", "inner")).lower()
+            how = "outer" if how == "full" else how
+            if how not in {"inner", "left", "right", "outer"}:
+                raise HTTPException(status_code=400, detail=f"Unsupported join type: {how}")
+            if right not in frames:
+                raise HTTPException(status_code=404, detail=f"Table '{right}' not found")
+            right_df = frames[right]
+            if lk not in result.columns or rk not in right_df.columns:
+                raise HTTPException(status_code=400, detail=f"Join keys not found: {lk} / {rk}")
+            overlap = (set(result.columns) & set(right_df.columns)) - {lk, rk}
+            suffixes = (f"_{left}", f"_{right}") if overlap else ("", "_r")
+            # align key types so int/str mismatches don't silently produce empty joins
+            if result[lk].dtype != right_df[rk].dtype:
+                result = result.assign(**{lk: result[lk].astype(str)})
+                right_df = right_df.assign(**{rk: right_df[rk].astype(str)})
+            result = result.merge(right_df, left_on=lk, right_on=rk, how=how, suffixes=suffixes)
+            if len(result) > settings.max_rows:
+                raise HTTPException(status_code=413, detail="The join produced too many rows. Check the join keys.")
+        return result
+
+    # ----------------------------------------------------------------- summary
     @staticmethod
     def get_data_summary(df: pd.DataFrame) -> Dict[str, Any]:
-        """Get comprehensive summary of the dataframe"""
-        # Get numeric summary (excluding datetime columns)
+        n = max(len(df), 1)
         numeric_cols = df.select_dtypes(include=[np.number]).columns
-        numeric_summary = df[numeric_cols].describe().to_dict() if len(numeric_cols) > 0 else {}
-        
-        # Get datetime summary separately
-        datetime_summary = {}
-        datetime_cols = df.select_dtypes(include=['datetime64']).columns
-        for col in datetime_cols:
-            datetime_summary[col] = {
-                "min": str(df[col].min()) if pd.notna(df[col].min()) else None,
-                "max": str(df[col].max()) if pd.notna(df[col].max()) else None,
-                "null_count": int(df[col].isnull().sum()),
-                "null_percentage": float(df[col].isnull().sum() / len(df) * 100)
-            }
-        
+        datetime_cols = df.select_dtypes(include=["datetime64"]).columns
         summary = {
-            "shape": tuple(int(x) for x in df.shape),  # Convert numpy int64 to Python int
-            "columns": list(df.columns),
-            "dtypes": {col: str(dtype) for col, dtype in df.dtypes.items()},
-            "missing_values": df.isnull().sum().to_dict(),
-            "missing_percentage": (df.isnull().sum() / len(df) * 100).to_dict(),
-            "numeric_summary": numeric_summary,
-            "datetime_summary": datetime_summary,
-            "categorical_summary": {},
+            "shape": tuple(int(x) for x in df.shape),
+            "columns": [str(c) for c in df.columns],
+            "dtypes": {str(c): str(t) for c, t in df.dtypes.items()},
+            "missing_values": {str(k): int(v) for k, v in df.isnull().sum().items()},
+            "missing_percentage": {str(k): float(v) / n * 100 for k, v in df.isnull().sum().items()},
+            "numeric_summary": df[numeric_cols].describe().to_dict() if len(numeric_cols) else {},
+            "datetime_summary": {
+                str(c): {
+                    "min": str(df[c].min()) if pd.notna(df[c].min()) else None,
+                    "max": str(df[c].max()) if pd.notna(df[c].max()) else None,
+                    "null_count": int(df[c].isnull().sum()),
+                }
+                for c in datetime_cols
+            },
+            "categorical_summary": {
+                str(c): {"unique_count": int(df[c].nunique()),
+                         "top_values": {str(k): int(v) for k, v in df[c].value_counts().head(5).items()}}
+                for c in df.select_dtypes(include=["object", "category"]).columns
+            },
             "duplicates": int(df.duplicated().sum()),
-            "memory_usage": int(df.memory_usage(deep=True).sum())
+            "memory_usage": int(df.memory_usage(deep=True).sum()),
         }
-        
-        # Categorical summary
-        for col in df.select_dtypes(include=['object']).columns:
-            summary["categorical_summary"][col] = {
-                "unique_count": int(df[col].nunique()),
-                "top_values": df[col].value_counts().head(5).to_dict()
-            }
-        
-        # Convert all numpy types to native Python types (including Timestamps)
-        summary = convert_numpy_types(summary)
-        
-        return summary
-    
+        return convert_numpy_types(summary)
+
+    # ---------------------------------------------------------------- cleaning
     @staticmethod
     def apply_cleaning_operations(df: pd.DataFrame, operations: List[Dict[str, Any]]) -> pd.DataFrame:
-        """Apply cleaning operations to dataframe"""
-        cleaned_df = df.copy()
-        
-        for op in operations:
+        out = df.copy()
+        for op in operations or []:
             op_type = op.get("operation_type")
-            columns = op.get("columns_affected", [])
-            params = op.get("parameters", {})
-            
+            cols = [c for c in (op.get("columns_affected") or []) if c in out.columns]
+            params = op.get("parameters") or {}
+
             if op_type == "remove_duplicates":
-                cleaned_df = cleaned_df.drop_duplicates(subset=columns if columns else None)
-            
+                out = out.drop_duplicates(subset=cols or None)
+
             elif op_type == "fill_missing":
                 method = params.get("method", "mean")
-                for col in columns:
-                    if col in cleaned_df.columns:
-                        is_numeric = pd.api.types.is_numeric_dtype(cleaned_df[col])
-                        
-                        if method == "mean" and is_numeric:
-                            cleaned_df[col].fillna(cleaned_df[col].mean(), inplace=True)
-                        elif method == "median" and is_numeric:
-                            cleaned_df[col].fillna(cleaned_df[col].median(), inplace=True)
-                        elif method == "mode":
-                            mode_vals = cleaned_df[col].mode()
-                            cleaned_df[col].fillna(mode_vals[0] if len(mode_vals) > 0 else None, inplace=True)
-                        elif method == "forward_fill":
-                            cleaned_df[col].fillna(method='ffill', inplace=True)
-                        elif method == "backward_fill":
-                            cleaned_df[col].fillna(method='bfill', inplace=True)
-                        elif method == "value":
-                            val = params.get("value")
-                            if val is None or val == "":
-                                val = 0 if is_numeric else "Unknown"
-                            cleaned_df[col].fillna(val, inplace=True)
-                        else:
-                            # Fallback if method is unknown or type mismatch (e.g. mean on text)
-                            val = 0 if is_numeric else "Unknown"
-                            cleaned_df[col].fillna(val, inplace=True)
-            
-            elif op_type == "remove_outliers":
-                for col in columns:
-                    if col in cleaned_df.columns and cleaned_df[col].dtype in [np.number]:
-                        Q1 = cleaned_df[col].quantile(0.25)
-                        Q3 = cleaned_df[col].quantile(0.75)
-                        IQR = Q3 - Q1
-                        lower_bound = Q1 - 1.5 * IQR
-                        upper_bound = Q3 + 1.5 * IQR
-                        cleaned_df = cleaned_df[(cleaned_df[col] >= lower_bound) & (cleaned_df[col] <= upper_bound)]
-            
-            elif op_type == "normalize_column":
-                for col in columns:
-                    if col in cleaned_df.columns:
-                        cleaned_df[col] = cleaned_df[col].astype(str).str.strip().str.lower()
-            
-            elif op_type == "convert_type":
-                target_type = params.get("target_type", "float")
-                for col in columns:
-                    if col in cleaned_df.columns:
-                        try:
-                            if target_type == "datetime":
-                                cleaned_df[col] = pd.to_datetime(cleaned_df[col], errors='coerce')
-                            else:
-                                cleaned_df[col] = cleaned_df[col].astype(target_type)
-                        except:
-                            pass
-            
-            elif op_type == "drop_columns":
-                cleaned_df = cleaned_df.drop(columns=[c for c in columns if c in cleaned_df.columns])
-        
-        return cleaned_df
+                for col in cols:
+                    s = out[col]
+                    numeric = pd.api.types.is_numeric_dtype(s)
+                    if method == "mean" and numeric:
+                        fill = s.mean()
+                    elif method == "median" and numeric:
+                        fill = s.median()
+                    elif method == "mode":
+                        modes = s.mode()
+                        fill = modes.iloc[0] if len(modes) else None
+                    elif method == "forward_fill":
+                        out[col] = s.ffill()
+                        continue
+                    elif method == "backward_fill":
+                        out[col] = s.bfill()
+                        continue
+                    elif method == "value" and params.get("value") not in (None, ""):
+                        fill = params["value"]
+                        if numeric:
+                            try:
+                                fill = float(fill)
+                            except (TypeError, ValueError):
+                                pass
+                    else:
+                        fill = 0 if numeric else "Unknown"
+                    if fill is not None:
+                        out[col] = s.fillna(fill)
 
+            elif op_type == "remove_outliers":
+                for col in cols:
+                    if pd.api.types.is_numeric_dtype(out[col]):
+                        q1, q3 = out[col].quantile(0.25), out[col].quantile(0.75)
+                        iqr = q3 - q1
+                        lo, hi = q1 - 1.5 * iqr, q3 + 1.5 * iqr
+                        out = out[out[col].isna() | out[col].between(lo, hi)]
+
+            elif op_type in ("normalize_column", "trim_whitespace"):
+                for col in cols:
+                    s = out[col]
+                    if s.dtype == object or pd.api.types.is_string_dtype(s):
+                        cleaned = s.where(s.isna(), s.astype(str).str.strip())
+                        if op_type == "normalize_column":
+                            cleaned = cleaned.where(cleaned.isna(), cleaned.str.lower())
+                        out[col] = cleaned
+
+            elif op_type == "convert_type":
+                target = params.get("target_type", "float")
+                for col in cols:
+                    try:
+                        if target == "datetime":
+                            out[col] = pd.to_datetime(out[col], errors="coerce", format="mixed")
+                        elif target in ("float", "int"):
+                            num = pd.to_numeric(out[col], errors="coerce")
+                            out[col] = num.round().astype("Int64") if target == "int" else num
+                        elif target == "bool":
+                            out[col] = out[col].astype(str).str.lower().isin(["1", "true", "yes", "y", "oui"])
+                        elif target == "category":
+                            out[col] = out[col].astype("category")
+                        elif target == "str":
+                            out[col] = out[col].where(out[col].isna(), out[col].astype(str))
+                    except (TypeError, ValueError):
+                        continue
+
+            elif op_type == "drop_columns":
+                out = out.drop(columns=cols)
+        return out.reset_index(drop=True)

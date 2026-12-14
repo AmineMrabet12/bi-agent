@@ -39,7 +39,7 @@ export const AgentPowerModal: React.FC<AgentPowerModalProps> = ({
                         <div className="flex items-center gap-4">
                             <div className="relative">
                                 <div className="absolute inset-0 bg-blue-500 rounded-full blur-xl opacity-50 animate-pulse" />
-                                <div className="relative bg-gradient-to-br from-indigo-500 to-purple-600 p-3 rounded-2xl shadow-lg ring-1 ring-white/20">
+                                <div className="relative bg-accent-600 p-3 rounded-2xl shadow-lg ring-1 ring-white/20">
                                     <Bot className="w-8 h-8 text-white" />
                                 </div>
                             </div>
@@ -111,7 +111,7 @@ export const AgentPowerModal: React.FC<AgentPowerModalProps> = ({
                         >
                             <button
                                 onClick={onClose}
-                                className="flex items-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 text-white px-8 py-3 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1"
+                                className="flex items-center gap-2 bg-accent-600 hover:bg-accent-700 text-white px-8 py-3 rounded-xl font-bold text-lg shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-1"
                             >
                                 View Results
                                 <ChevronRight className="w-5 h-5" />

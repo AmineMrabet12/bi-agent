@@ -53,3 +53,11 @@ Thumbs.db
 # Allow frontend lib directory which was ignored by the python lib/ rule
 !frontend-react/src/lib/
 !frontend-react/src/lib/*
+
+# Runtime data (sessions, embeds, usage)
+.data/
+backend/.data/
+backend/static/
+
+# local virtualenv created by run.sh
+.venv/
