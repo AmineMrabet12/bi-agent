@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crown, FolderOpen, Globe, LogIn, LogOut, Map, Save, Trash2, User as UserIcon } from 'lucide-react';
+import { Crown, Globe, LogIn, LogOut, Map, Save, Trash2, User as UserIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { useStore } from '../store/useStore';
@@ -39,7 +39,7 @@ const Confirm: React.FC<{
 
 export const UserMenu: React.FC = () => {
   const {
-    user, reset, currentView, setCurrentView, isSaveModalOpen, setIsSaveModalOpen, isAuthModalOpen,
+    user, reset, isSaveModalOpen, setIsSaveModalOpen, isAuthModalOpen,
     setIsAuthModalOpen, language, setLanguage,
   } = useStore();
   const { t } = useTranslation();
@@ -76,27 +76,15 @@ export const UserMenu: React.FC = () => {
 
   return (
     <div data-tour="user-menu" className="relative flex items-center gap-2" ref={ref}>
-      {currentView === 'gallery' ? (
-        <button onClick={() => gated(() => setCurrentView('workflow'))} className="btn btn-secondary btn-sm">
-          <FolderOpen className="h-4 w-4" />
-          {t('backToWorkspace')}
-        </button>
-      ) : (
-        <>
-          <button onClick={() => gated(() => setCurrentView('gallery'))} className="btn btn-ghost btn-sm" title={t('gallery')}>
-            <FolderOpen className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('gallery')}</span>
-          </button>
-          <button onClick={() => gated(() => setIsSaveModalOpen(true))} className="btn btn-primary btn-sm" title={t('saveProject')}>
-            <Save className="h-4 w-4" />
-            <span className="hidden sm:inline">{t('saveProject')}</span>
-          </button>
-        </>
-      )}
+      <button data-tour="save-project" onClick={() => gated(() => setIsSaveModalOpen(true))} className="btn btn-primary btn-sm" title={t('saveProject')}>
+        <Save className="h-4 w-4" />
+        <span className="hidden sm:inline">{t('saveProject')}</span>
+      </button>
 
       <button
         onClick={() => setOpen((o) => !o)}
         aria-label="Account menu"
+        data-tour="account"
         className={`ml-1 flex h-8 w-8 items-center justify-center rounded-full text-xs font-semibold transition-shadow focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 ${
           user ? 'bg-accent-600 text-white' : 'bg-zinc-100 text-ink-muted hover:bg-zinc-200'
         }`}

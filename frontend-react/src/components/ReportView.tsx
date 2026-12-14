@@ -76,9 +76,12 @@ export const ReportView: React.FC = () => {
   return (
     <div className="min-h-full bg-surface-subtle print:bg-white">
       <div className="mx-auto flex max-w-4xl items-center justify-between px-6 pt-6 print:hidden">
-        <button onClick={() => setCurrentStep(5)} className="btn btn-ghost btn-sm -ml-2">
-          <ArrowLeft className="h-4 w-4" /> Dashboard
-        </button>
+        <div className="flex items-center gap-1">
+          <button onClick={() => setCurrentStep(-1)} className="btn btn-ghost btn-sm -ml-2">
+            <ArrowLeft className="h-4 w-4" /> Project
+          </button>
+          <button onClick={() => setCurrentStep(5)} className="btn btn-ghost btn-sm">Dashboard</button>
+        </div>
         <div className="flex gap-2">
           <button onClick={() => fetchReport(true)} className="btn btn-secondary" disabled={loading}>
             {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Regenerate

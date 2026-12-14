@@ -150,7 +150,8 @@ class DataProcessor:
             last_error: Optional[Exception] = None
             for encoding in ("utf-8-sig", "latin-1"):
                 try:
-                    df = pd.read_csv(io.BytesIO(data), sep=None, engine="python", encoding=encoding)
+                    df = pd.read_csv(io.BytesIO(data), sep=None, engine="python", encoding=encoding,
+                                     skipinitialspace=True)
                     break
                 except UnicodeDecodeError as e:
                     last_error = e
@@ -169,7 +170,7 @@ class DataProcessor:
     def _clean_column_names(cols) -> List[str]:
         out, seen = [], {}
         for i, c in enumerate(cols):
-            name = str(c).strip() or f"column_{i + 1}"
+            name = str(c).strip().strip('"').strip("'").strip() or f"column_{i + 1}"
             if name.lower().startswith("unnamed:"):
                 name = f"column_{i + 1}"
             base, n = name, seen.get(name, 0)

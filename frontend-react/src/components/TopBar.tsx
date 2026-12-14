@@ -1,31 +1,48 @@
 import React from 'react';
-import { ChevronRight, Table2 } from 'lucide-react';
+import { ChevronRight, Menu } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { UserMenu } from './UserMenu';
 import { BrandMark } from './BrandMark';
 
+const STEP = {
+  en: ['Import', 'Modeling', 'Data quality', 'Cleaning', 'Pivot tables', 'Dashboard', 'Report'],
+  fr: ['Import', 'Modélisation', 'Qualité', 'Nettoyage', 'Tableaux croisés', 'Tableau de bord', 'Rapport'],
+};
+
 export const TopBar: React.FC = () => {
-  const { tableNames, isMultiTable, selectedTable, steps, currentStep } = useStore();
-  const activeTable = isMultiTable ? selectedTable || tableNames[0] : tableNames[0];
-  const hasData = steps[0]?.status === 'completed';
-  const stepName = currentStep >= 0 ? steps[currentStep]?.name : 'Overview';
+  const { currentStep, currentView, currentProjectName, language, setCurrentStep, setCurrentView, setMobileNavOpen } = useStore();
+  const fr = language === 'fr';
+  const project = currentProjectName || (fr ? 'Projet sans titre' : 'Untitled project');
 
   return (
-    <header className="z-30 flex h-14 shrink-0 items-center justify-between border-b border-zinc-200 bg-white/80 px-4 backdrop-blur md:px-6">
+    <header className="z-30 flex h-14 shrink-0 items-center justify-between gap-3 border-b border-zinc-200 bg-white/80 px-4 backdrop-blur md:px-6">
       <div className="flex min-w-0 items-center gap-2 text-sm">
-        <BrandMark className="mr-2 md:hidden" />
-        <span className="hidden font-medium text-ink md:inline">{hasData ? 'Workspace' : 'New workspace'}</span>
-        {hasData && activeTable && (
-          <>
-            <ChevronRight className="hidden h-3.5 w-3.5 text-zinc-300 md:block" />
-            <span className="hidden min-w-0 items-center gap-1.5 text-ink-muted md:flex">
-              <Table2 className="h-3.5 w-3.5" />
-              <span className="truncate">{activeTable}</span>
-            </span>
-          </>
-        )}
-        <ChevronRight className="hidden h-3.5 w-3.5 text-zinc-300 md:block" />
-        <span className="hidden truncate text-ink-muted md:inline">{stepName}</span>
+        <button onClick={() => setMobileNavOpen(true)} className="btn-icon -ml-1 md:hidden" aria-label="Open menu">
+          <Menu className="h-4 w-4" />
+        </button>
+        <BrandMark className="mr-1 md:hidden" />
+        <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
+          <button onClick={() => setCurrentView('gallery')} className="text-ink-muted hover:text-ink">
+            {fr ? 'Projets' : 'Projects'}
+          </button>
+          {currentView === 'workflow' && (
+            <>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+              <button
+                onClick={() => setCurrentStep(-1)}
+                className={`truncate ${currentStep === -1 ? 'font-medium text-ink' : 'text-ink-muted hover:text-ink'}`}
+              >
+                {project}
+              </button>
+              {currentStep >= 0 && (
+                <>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+                  <span className="truncate font-medium text-ink">{STEP[fr ? 'fr' : 'en'][currentStep]}</span>
+                </>
+              )}
+            </>
+          )}
+        </nav>
       </div>
       <UserMenu />
     </header>

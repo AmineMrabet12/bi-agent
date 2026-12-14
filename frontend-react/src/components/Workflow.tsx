@@ -7,9 +7,11 @@ import { CleaningModal } from './CleaningModal';
 import { DashboardView } from './DashboardView';
 import { ReportView } from './ReportView';
 import { DataSummary } from './DataSummary';
+import { ProjectHome } from './ProjectHome';
+import { AnimatePresence, motion } from 'framer-motion';
 import { getDataMeta, getFullData } from '../services/api';
 import toast from 'react-hot-toast';
-import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles, Zap, Upload as UploadIcon } from 'lucide-react';
+import { ChevronDown, ChevronUp, ChevronLeft, ChevronRight, Table2, Loader2, Database, Sparkles } from 'lucide-react';
 import { ErrorBoundary } from './ErrorBoundary';
 import { AgentPowerModal } from './AgentPowerModal';
 import { AgentPowerIntroModal } from './AgentPowerIntroModal';
@@ -24,7 +26,6 @@ export const Workflow: React.FC = () => {
     dataSummary, sampleData, fullTableData, setFullTableData,
     cleanedDataSummary, tablesData, cleanedTablesData,
     isMultiTable, selectedTable, tableNames, sessionId,
-    hasSeenAgentPowerIntro,
   } = useStore();
 
   const [showFirst5Rows, setShowFirst5Rows] = useState(false);
@@ -185,7 +186,24 @@ export const Workflow: React.FC = () => {
     }
   };
 
-  // Dashboard view
+  const drawerOpen = currentStep >= 0 && currentStep <= 4;
+  const lang = useStore.getState().language === 'fr' ? 'fr' : 'en';
+  const stepTitles = lang === 'fr'
+    ? ['Importer les données', 'Modéliser les tables', 'Qualité des données', 'Nettoyer les données', 'Tableaux croisés']
+    : ['Import data', 'Model tables', 'Data quality', 'Clean data', 'Pivot tables'];
+  // Wide steps (relationship canvas, cleaning plan, pivot previews) get a wider panel.
+  const drawerWidth = ['min(720px, 100vw)', 'min(1200px, 100vw)', 'min(880px, 100vw)', 'min(960px, 100vw)', 'min(1000px, 100vw)'][Math.max(0, currentStep)] || 'min(720px, 100vw)';
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]')) setCurrentStep(-1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [drawerOpen, setCurrentStep]);
+
+  // Dashboard and report are full pages inside the project.
   if (currentStep === 5) {
     return (
       <ErrorBoundary componentName="DashboardView">
@@ -195,8 +213,6 @@ export const Workflow: React.FC = () => {
       </ErrorBoundary>
     );
   }
-
-  // Report view
   if (currentStep === 6) {
     return (
       <div className="h-full overflow-y-auto">
@@ -206,94 +222,13 @@ export const Workflow: React.FC = () => {
   }
 
   return (
-    <LayoutContext.Provider value={{ panelMode: true }}>
-      <div className="h-full flex flex-col overflow-hidden">
-
-        {/* Step panels 0–4: always mounted (hidden class preserves state while hiding visually) */}
-        <div className={currentStep >= 0 && currentStep <= 4 ? 'flex flex-col flex-1 min-h-0 p-3 md:p-6' : 'hidden'}>
-          <div className="card flex-1 min-h-0 overflow-hidden flex flex-col">
-            <ModernUploadModal />
-            <ModelingModal />
-            <DataQualityModal />
-            <CleaningModal />
-            <TCDModal />
-          </div>
-        </div>
-
-        {/* Overview — shown when no step is active */}
-        {currentStep === -1 && (
-          <div className="flex-1 overflow-y-auto">
-            <div className="max-w-6xl mx-auto px-4 py-6 md:px-8 md:py-8 space-y-6">
-
-              {/* Welcome / empty state */}
-              {!dataSummary && !tablesData ? (
-                <div className="mx-auto max-w-3xl py-12 md:py-20 animate-rise-in">
-                  <div className="eyebrow">Get started</div>
-                  <h1 className="mt-2 text-3xl font-semibold tracking-tight text-ink md:text-4xl">From raw data to a board-ready dashboard.</h1>
-                  <p className="mt-3 max-w-xl text-[15px] leading-relaxed text-ink-muted">
-                    Upload a CSV or Excel file, or connect a SQL database. Claude profiles, cleans and models your data, then designs the dashboard and report.
-                  </p>
-                  <div className="mt-8 flex flex-wrap gap-2">
-                    <button data-tour="import-data" onClick={() => setCurrentStep(0)} className="btn btn-accent btn-lg">
-                      <UploadIcon className="h-4 w-4" /> Import data
-                    </button>
-                  </div>
-                  <div className="mt-14 grid gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 sm:grid-cols-3">
-                    {[
-                      ['Profile & clean', 'Quality scores, missing values, duplicates and typed fixes you approve.'],
-                      ['Design with AI', 'KPIs and animated charts computed from your real data, never invented.'],
-                      ['Ship anywhere', 'Export to Power BI or QuickSight, or embed live in any website.'],
-                    ].map(([title, body]) => (
-                      <div key={title} className="bg-white p-5">
-                        <div className="text-sm font-semibold text-ink">{title}</div>
-                        <p className="mt-1 text-sm leading-relaxed text-ink-muted">{body}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <>
-                  <div>
-                    <div className="eyebrow">Overview</div>
-                    <h1 className="page-title mt-1">{isMultiTable ? (selectedTable || tableNames[0]) : 'Your data'}</h1>
-                  </div>
-
-                  {/* Pipeline steps (primary navigation on small screens) */}
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-                    {steps.map((step, index) => (
-                      <button
-                        key={step.id}
-                        data-tour={`card-${step.id}`}
-                        onClick={() => setCurrentStep(index)}
-                        className="card card-hover px-3 py-2.5 text-left"
-                      >
-                        <div className="text-[11px] font-medium tabular-nums text-ink-faint">{String(index + 1).padStart(2, '0')}</div>
-                        <div className="truncate text-sm font-medium text-ink">{step.name}</div>
-                        <div className={`mt-0.5 text-xs capitalize ${step.status === 'completed' ? 'text-emerald-600' : step.status === 'error' ? 'text-red-600' : 'text-ink-muted'}`}>
-                          {step.status.replace('_', ' ')}
-                        </div>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Agent Power card */}
-                  {steps[0].status === 'completed' && (
-                    <div data-tour="agent-power" className={`card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between ${!hasSeenAgentPowerIntro ? 'ring-2 ring-accent-400' : ''}`}>
-                      <div className="flex items-start gap-3">
-                        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-50 text-accent-600">
-                          <Zap className="h-4 w-4" />
-                        </span>
-                        <div>
-                          <div className="text-sm font-semibold text-ink">{t('agentPower')}</div>
-                          <p className="text-sm text-ink-muted">Run every step automatically: quality, cleaning, pivot tables, dashboard and report.</p>
-                        </div>
-                      </div>
-                      <button onClick={executeAgentPower} className="btn btn-accent shrink-0">
-                        <Zap className="h-4 w-4" /> Run all
-                      </button>
-                    </div>
-                  )}
-
+    <div className="h-full flex flex-col overflow-hidden">
+        {/* Project home: next step, pipeline checklist and data details */}
+        <div className="flex-1 overflow-y-auto">
+          <ProjectHome onRunAll={executeAgentPower} />
+          {(dataSummary || tablesData) && (
+            <div className="mx-auto max-w-6xl space-y-5 px-4 pb-10 md:px-8">
+              <h2 className="pt-2 text-sm font-semibold text-ink">{lang === 'fr' ? 'Détails des données' : 'Data details'}</h2>
                   {/* Data table preview */}
                   {(() => {
                     const first5 = isMultiTable && tablesData && (selectedTable || tableNames[0])
@@ -428,11 +363,49 @@ export const Workflow: React.FC = () => {
                     }
                     return null;
                   })()}
-                </>
-              )}
             </div>
-          </div>
-        )}
+          )}
+        </div>
+
+        {/* Step side panel: steps 0–4 stay mounted so their state survives closing the panel */}
+        <AnimatePresence>
+          {drawerOpen && (
+            <motion.div
+              key="scrim"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              onClick={() => setCurrentStep(-1)}
+              className="fixed inset-0 z-40 bg-zinc-950/25 backdrop-blur-[1px]"
+            />
+          )}
+        </AnimatePresence>
+        <motion.aside
+          data-tour="step-panel"
+          role="dialog"
+          aria-label={drawerOpen ? stepTitles[currentStep] : undefined}
+          aria-hidden={!drawerOpen}
+          initial={false}
+          animate={{ x: drawerOpen ? 0 : '104%' }}
+          transition={{ type: 'tween', duration: 0.28, ease: [0.2, 0.8, 0.2, 1] }}
+          style={{ width: drawerWidth }}
+          className={`fixed inset-y-0 right-0 z-[45] flex flex-col bg-white shadow-[-12px_0_40px_-12px_rgba(0,0,0,0.18)] ${drawerOpen ? '' : 'pointer-events-none'}`}
+        >
+          <LayoutContext.Provider
+            value={{
+              panelMode: true,
+              eyebrow: drawerOpen ? (lang === 'fr' ? `Étape ${currentStep + 1} sur 7` : `Step ${currentStep + 1} of 7`) : undefined,
+              fallbackTitle: drawerOpen ? stepTitles[currentStep] : undefined,
+            }}
+          >
+            <ModernUploadModal />
+            <ModelingModal />
+            <DataQualityModal />
+            <CleaningModal />
+            <TCDModal />
+          </LayoutContext.Provider>
+        </motion.aside>
 
         {/* Load all data confirmation */}
         {showLoadConfirm && loadMeta && (
@@ -464,6 +437,5 @@ export const Workflow: React.FC = () => {
           currentAction={currentAgentAction}
         />
       </div>
-    </LayoutContext.Provider>
   );
 };

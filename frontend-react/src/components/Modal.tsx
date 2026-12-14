@@ -14,7 +14,7 @@ interface ModalProps {
 const SIZES = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl' };
 
 export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, size = 'md' }) => {
-  const { panelMode } = useLayoutContext();
+  const { panelMode, eyebrow, fallbackTitle } = useLayoutContext();
 
   useEffect(() => {
     if (panelMode || !isOpen) return;
@@ -32,7 +32,10 @@ export const Modal: React.FC<ModalProps> = ({ isOpen, onClose, title, children, 
     return (
       <div className="flex min-h-0 flex-1 flex-col bg-white">
         <div className="panel-header">
-          <h2 className="text-lg font-semibold tracking-tight text-ink">{title}</h2>
+          <div className="min-w-0">
+            {eyebrow && <div className="text-[11px] font-semibold uppercase tracking-wider text-accent-700">{eyebrow}</div>}
+            <h2 className="truncate text-lg font-semibold tracking-tight text-ink">{title || fallbackTitle}</h2>
+          </div>
           <button onClick={onClose} className="btn-icon" aria-label="Close">
             <X className="h-4 w-4" />
           </button>

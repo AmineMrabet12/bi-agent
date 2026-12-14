@@ -159,7 +159,7 @@ export const DashboardView: React.FC = () => {
       <div className="flex min-h-full items-center justify-center bg-surface-subtle px-6 py-16">
         <div className="w-full max-w-xl animate-rise-in">
           <button onClick={() => (composer ? setComposer(false) : setCurrentStep(-1))} className="btn btn-ghost btn-sm mb-6 -ml-2">
-            <ArrowLeft className="h-4 w-4" /> {composer ? 'Back to dashboard' : 'Back to workflow'}
+            <ArrowLeft className="h-4 w-4" /> {composer ? 'Back to dashboard' : (language === 'fr' ? 'Retour au projet' : 'Back to project')}
           </button>
           <div className="card p-8">
             <div className="mb-6 flex h-11 w-11 items-center justify-center rounded-xl bg-accent-50 text-accent-600">
@@ -204,7 +204,7 @@ export const DashboardView: React.FC = () => {
         <div className="mb-8 flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
           <div className="min-w-0">
             <button onClick={() => setCurrentStep(-1)} className="btn btn-ghost btn-sm mb-3 -ml-2">
-              <ArrowLeft className="h-4 w-4" /> Workflow
+              <ArrowLeft className="h-4 w-4" /> {language === 'fr' ? 'Retour au projet' : 'Back to project'}
             </button>
             <div className="eyebrow">Dashboard</div>
             <h1 className="page-title mt-1 truncate">{title}</h1>

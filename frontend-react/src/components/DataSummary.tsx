@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Database, Columns, AlertCircle, Copy, TrendingUp, Sparkles } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { AlertCircle, Check, Columns, Copy, HardDrive, Rows, Sparkles } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { useStore } from '../store/useStore';
 
@@ -7,188 +7,138 @@ interface DataSummaryProps {
   summary: any;
   isMultiTable?: boolean;
   tableName?: string;
-  tablesData?: Record<string, any>; // For multi-table: { tableName: { summary, ... } }
-  title?: string; // Custom title for the summary
-  isCleaned?: boolean; // Whether this is the cleaned data summary
-  onReanalyze?: () => void; // When set, show "Re-analyze for cleaning" button (used for cleaned summary)
+  tablesData?: Record<string, any>;
+  title?: string;
+  isCleaned?: boolean;
+  onReanalyze?: () => void;
 }
 
-export const DataSummary: React.FC<DataSummaryProps> = ({ summary, isMultiTable, tablesData, title = 'Data Summary', isCleaned = false, onReanalyze }) => {
-  const { tableNames, selectedTable, setSelectedTable } = useStore();
-  const [selectedTableForSummary, setSelectedTableForSummary] = useState(selectedTable || tableNames[0] || '');
+const dtypeLabel = (dtype: string) => {
+  const d = dtype.toLowerCase();
+  if (d.startsWith('int') || d.startsWith('float')) return { text: 'Number', cls: 'bg-sky-50 text-sky-700' };
+  if (d.startsWith('datetime')) return { text: 'Date', cls: 'bg-violet-50 text-violet-700' };
+  if (d === 'bool') return { text: 'Boolean', cls: 'bg-amber-50 text-amber-700' };
+  if (d === 'category') return { text: 'Category', cls: 'bg-emerald-50 text-emerald-700' };
+  return { text: 'Text', cls: 'bg-zinc-100 text-zinc-600' };
+};
 
-  // Update selected table when store changes
+export const DataSummary: React.FC<DataSummaryProps> = ({
+  summary, isMultiTable, tablesData, title = 'Data summary', isCleaned = false, onReanalyze,
+}) => {
+  const { tableNames, selectedTable, setSelectedTable } = useStore();
+  const [active, setActive] = useState(selectedTable || tableNames[0] || '');
+
   useEffect(() => {
-    if (selectedTable && selectedTable !== selectedTableForSummary) {
-      setSelectedTableForSummary(selectedTable);
-    } else if (!selectedTable && tableNames.length > 0) {
-      setSelectedTableForSummary(tableNames[0]);
-    }
+    if (selectedTable && selectedTable !== active) setActive(selectedTable);
+    else if (!selectedTable && tableNames.length > 0) setActive(tableNames[0]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedTable, tableNames]);
 
-  // For multi-table, get summary from selected table
-  let displaySummary = summary;
-  if (isMultiTable && tablesData && selectedTableForSummary) {
-    const tableData = tablesData[selectedTableForSummary];
-    if (tableData?.summary) {
-      displaySummary = tableData.summary;
-    }
-  }
+  let data = summary;
+  if (isMultiTable && tablesData && active && tablesData[active]?.summary) data = tablesData[active].summary;
+  if (!data) return null;
 
-  if (!displaySummary) return null;
-
-  const shape = displaySummary.shape || [0, 0];
-  const rows = shape[0] || 0;
-  const columns = shape[1] || 0;
-
-  // Calculate total missing values
-  const missingValues = displaySummary.missing_values || {};
-  const totalMissing = Object.values(missingValues).reduce((sum: number, val: any) => sum + (val || 0), 0);
-
-  // Calculate duplicates
-  const duplicates = displaySummary.duplicates || 0;
-
-  // Memory usage (in MB)
-  const memoryUsage = displaySummary.memory_usage || 0;
-  const memoryMB = (memoryUsage / (1024 * 1024)).toFixed(2);
+  const [rows, cols] = (data.shape || [0, 0]).map((n: any) => Number(n) || 0);
+  const missing = Object.values(data.missing_values || {}).reduce((s: number, v: any) => s + (Number(v) || 0), 0);
+  const duplicates = Number(data.duplicates) || 0;
+  const memoryMB = (Number(data.memory_usage) || 0) / (1024 * 1024);
+  const missingCols = Object.entries(data.missing_percentage || {})
+    .filter(([, p]: [string, any]) => Number(p) > 0)
+    .sort((a: any, b: any) => b[1] - a[1]);
+  const dtypes = Object.entries(data.dtypes || {});
 
   const stats = [
-    {
-      label: 'Rows',
-      value: rows.toLocaleString(),
-      icon: Database,
-      color: 'text-blue-600',
-      bgColor: 'bg-blue-50',
-    },
-    {
-      label: 'Columns',
-      value: columns.toLocaleString(),
-      icon: Columns,
-      color: 'text-green-600',
-      bgColor: 'bg-green-50',
-    },
-    {
-      label: 'Missing Values',
-      value: totalMissing.toLocaleString(),
-      icon: AlertCircle,
-      color: 'text-orange-600',
-      bgColor: 'bg-orange-50',
-    },
-    {
-      label: 'Duplicates',
-      value: duplicates.toLocaleString(),
-      icon: Copy,
-      color: 'text-purple-600',
-      bgColor: 'bg-purple-50',
-    },
-    {
-      label: 'Memory Usage',
-      value: `${memoryMB} MB`,
-      icon: TrendingUp,
-      color: 'text-indigo-600',
-      bgColor: 'bg-indigo-50',
-    },
+    { label: 'Rows', value: rows.toLocaleString(), icon: Rows },
+    { label: 'Columns', value: cols.toLocaleString(), icon: Columns },
+    { label: 'Missing values', value: missing.toLocaleString(), icon: AlertCircle, warn: missing > 0 },
+    { label: 'Duplicate rows', value: duplicates.toLocaleString(), icon: Copy, warn: duplicates > 0 },
+    { label: 'Memory', value: `${memoryMB < 0.01 ? '<0.01' : memoryMB.toFixed(2)} MB`, icon: HardDrive },
   ];
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
+    <motion.section
+      initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
-      className="mt-8 bg-white/10 backdrop-blur-md rounded-2xl p-6 border border-white/20 shadow-xl"
+      transition={{ duration: 0.35, ease: [0.2, 0.8, 0.2, 1] }}
+      className="card p-5 md:p-6"
     >
-      <div className="flex items-center justify-between mb-6">
-        <div className="flex items-center gap-3">
-          <h2 className="text-2xl font-bold text-white">{title}</h2>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
           {isCleaned && (
-            <span className="px-3 py-1 bg-green-500/30 text-green-200 rounded-full text-xs font-semibold border border-green-400/50">
-              ✓ Cleaned
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700">
+              <Check className="h-3 w-3" strokeWidth={3} /> Cleaned
             </span>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          {isMultiTable && tableNames && tableNames.length > 1 && (
+        <div className="flex items-center gap-2">
+          {isMultiTable && tableNames.length > 1 && (
             <select
-              value={selectedTableForSummary}
+              value={active}
               onChange={(e) => {
-                setSelectedTableForSummary(e.target.value);
+                setActive(e.target.value);
                 setSelectedTable(e.target.value);
               }}
-              className="bg-white/20 text-white border border-white/30 rounded-lg px-4 py-2 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-white/50"
+              className="input h-8 w-auto py-0 text-sm"
             >
-              {tableNames.map((name) => (
-                <option key={name} value={name} className="text-gray-800">
-                  {name}
-                </option>
-              ))}
+              {tableNames.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           )}
           {isCleaned && onReanalyze && (
-            <button
-              onClick={onReanalyze}
-              className="flex items-center gap-2 bg-white/20 hover:bg-white/30 text-white border border-white/30 rounded-lg px-4 py-2 text-sm font-semibold transition-colors"
-            >
-              <Sparkles className="w-4 h-4" />
-              Re-analyze for cleaning
+            <button onClick={onReanalyze} className="btn btn-secondary btn-sm">
+              <Sparkles className="h-3.5 w-3.5" /> Clean again
             </button>
           )}
         </div>
       </div>
 
-      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-        {stats.map((stat, index) => {
-          const Icon = stat.icon;
-          return (
-            <motion.div
-              key={stat.label}
-              initial={{ opacity: 0, scale: 0.9 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ delay: index * 0.1 }}
-              className={`${stat.bgColor} rounded-xl p-4 border-2 border-white/20`}
-            >
-              <div className="flex items-center gap-3 mb-2">
-                <Icon className={`w-6 h-6 ${stat.color}`} />
-                <span className="text-sm font-medium text-gray-700">{stat.label}</span>
-              </div>
-              <p className="text-2xl font-bold text-gray-800">{stat.value}</p>
-            </motion.div>
-          );
-        })}
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-zinc-200 bg-zinc-200 sm:grid-cols-3 lg:grid-cols-5">
+        {stats.map(({ label, value, icon: Icon, warn }) => (
+          <div key={label} className="bg-white px-4 py-3.5">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-ink-muted">
+              <Icon className="h-3.5 w-3.5" /> {label}
+            </div>
+            <div className={`mt-1 text-xl font-semibold tabular-nums ${warn ? 'text-amber-700' : 'text-ink'}`}>{value}</div>
+          </div>
+        ))}
       </div>
 
-      {/* Additional details */}
-      <div className="mt-6 grid grid-cols-1 md:grid-cols-2 gap-4">
-        {displaySummary.missing_percentage && Object.keys(displaySummary.missing_percentage).length > 0 && (
-          <div className="bg-white/5 rounded-lg p-4 border border-white/10">
-            <h3 className="text-sm font-semibold text-white mb-2">Columns with Missing Values</h3>
-            <div className="space-y-1 max-h-32 overflow-y-auto">
-              {Object.entries(displaySummary.missing_percentage)
-                .filter(([_, percentage]: [string, any]) => percentage > 0)
-                .map(([col, percentage]: [string, any]) => (
-                  <div key={col} className="flex justify-between text-sm text-gray-200">
-                    <span className="truncate">{col}</span>
-                    <span className="text-orange-400 font-semibold">{percentage.toFixed(1)}%</span>
+      <div className={`mt-4 grid gap-4 ${missingCols.length ? 'md:grid-cols-2' : ''}`}>
+        {missingCols.length > 0 && (
+          <div className="rounded-xl border border-zinc-200 p-4">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Missing values by column</h3>
+            <div className="max-h-48 space-y-2.5 overflow-y-auto pr-1">
+              {missingCols.map(([col, pct]: [string, any]) => (
+                <div key={col}>
+                  <div className="mb-1 flex justify-between text-sm">
+                    <span className="truncate text-ink-soft">{col}</span>
+                    <span className="tabular-nums font-medium text-amber-700">{Number(pct).toFixed(1)}%</span>
                   </div>
-                ))}
+                  <div className="h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                    <div className="h-full rounded-full bg-amber-500" style={{ width: `${Math.min(100, Number(pct))}%` }} />
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         )}
-
-        {displaySummary.columns && (
-          <div className="bg-white/5 rounded-lg p-4 border border-white/10">
-            <h3 className="text-sm font-semibold text-white mb-2">Column Types</h3>
-            <div className="space-y-1 max-h-32 overflow-y-auto">
-              {Object.entries(displaySummary.dtypes || {})
-                .map(([col, dtype]: [string, any]) => (
-                  <div key={col} className="flex justify-between text-sm text-gray-200">
-                    <span className="truncate">{col}</span>
-                    <span className="text-blue-400 font-mono text-xs">{String(dtype)}</span>
+        {dtypes.length > 0 && (
+          <div className="rounded-xl border border-zinc-200 p-4">
+            <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-ink-muted">Columns ({dtypes.length})</h3>
+            <div className={`max-h-48 overflow-y-auto pr-1 ${missingCols.length ? '' : 'grid gap-x-8 sm:grid-cols-2'}`}>
+              {dtypes.map(([col, dtype]: [string, any]) => {
+                const t = dtypeLabel(String(dtype));
+                return (
+                  <div key={col} className="flex items-center justify-between gap-3 border-b border-zinc-100 py-1.5 text-sm last:border-0">
+                    <span className="truncate text-ink-soft" title={col}>{col}</span>
+                    <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-medium ${t.cls}`} title={String(dtype)}>{t.text}</span>
                   </div>
-                ))}
+                );
+              })}
             </div>
           </div>
         )}
       </div>
-    </motion.div>
+    </motion.section>
   );
 };
-

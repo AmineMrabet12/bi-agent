@@ -1,137 +1,190 @@
-import React, { useEffect, useState } from 'react';
+import React, { useMemo, useState } from 'react';
+import { FolderOpen, Info, Loader2, Plus, Search, Trash2 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { supabase } from '../lib/supabase';
 import { useStore } from '../store/useStore';
-import { FolderGit2, Trash2, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { Modal } from './Modal';
+import { openProject, projectColor, projectProgress, relativeTime, useProjects, ProjectSummary } from '../lib/projects';
 
+type Filter = 'all' | 'progress' | 'done';
+
+/** "All projects": every saved project as a card, with progress, filters and search. */
 export const GalleryView: React.FC = () => {
-    const { user, restoreState } = useStore();
-    const [projects, setProjects] = useState<any[]>([]);
-    const [loading, setLoading] = useState(true);
+  const { user, language, setIsAuthModalOpen, reset, setCurrentStep, bumpProjects, currentProjectId, setCurrentProjectId, setCurrentProjectName } = useStore();
+  const fr = language === 'fr';
+  const { projects, loading } = useProjects();
+  const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const [toDelete, setToDelete] = useState<ProjectSummary | null>(null);
+  const [opening, setOpening] = useState<string | null>(null);
 
-    const fetchProjects = async () => {
-        if (!user) return;
-        setLoading(true);
-        try {
-            const { data, error } = await supabase
-                .from('projects')
-                .select('*')
-                .order('created_at', { ascending: false });
+  const list = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return projects.filter((p) => {
+      const prog = projectProgress(p.steps, language);
+      if (filter === 'done' && !prog.complete) return false;
+      if (filter === 'progress' && prog.complete) return false;
+      return !q || p.name.toLowerCase().includes(q);
+    });
+  }, [projects, filter, query, language]);
 
-            if (error) throw error;
-            setProjects(data || []);
-        } catch (error: any) {
-            console.error('Fetch error:', error);
-            toast.error('Failed to load projects');
-        } finally {
-            setLoading(false);
-        }
-    };
-
-    useEffect(() => {
-        fetchProjects();
-    }, [user]);
-
-    const handleOpenProject = (project: any) => {
-        try {
-            restoreState(project.state, project.id);
-            toast.success(`Loaded Project: ${project.name}`);
-        } catch (e: any) {
-            toast.error('Failed to parse project state');
-            console.error(e);
-        }
-    };
-
-    const handleDeleteProject = async (id: string) => {
-        try {
-            const { error } = await supabase.from('projects').delete().eq('id', id);
-            if (error) throw error;
-
-            setProjects(prev => prev.filter(p => p.id !== id));
-            toast.success('Project deleted');
-        } catch (error: any) {
-            toast.error(error.message || 'Failed to delete project');
-        }
-    };
-
-    if (!user) {
-        return (
-            <div className="flex items-center justify-center h-full">
-                <p className="text-gray-500">Please sign in to view your Project Gallery.</p>
-            </div>
-        );
+  const open = async (p: ProjectSummary) => {
+    setOpening(p.id);
+    try {
+      await openProject(p.id, p.name);
+    } catch {
+      toast.error(fr ? "Impossible d'ouvrir ce projet" : 'Could not open this project');
+    } finally {
+      setOpening(null);
     }
+  };
 
+  const remove = async () => {
+    if (!toDelete) return;
+    const { error } = await supabase.from('projects').delete().eq('id', toDelete.id);
+    if (error) toast.error(error.message || 'Delete failed');
+    else {
+      toast.success(fr ? 'Projet supprimé' : 'Project deleted');
+      if (toDelete.id === currentProjectId) {
+        setCurrentProjectId(null);
+        setCurrentProjectName(null);
+      }
+      bumpProjects();
+    }
+    setToDelete(null);
+  };
+
+  const newProject = () => {
+    reset();
+    setCurrentStep(0);
+  };
+
+  if (!user) {
     return (
-        <div className="min-h-screen bg-gray-50 p-8">
-            <div className="max-w-6xl mx-auto">
-                <div className="mb-8 flex items-center gap-3">
-                    <div className="p-3 bg-indigo-100 rounded-xl">
-                        <FolderGit2 className="w-8 h-8 text-indigo-600" />
-                    </div>
-                    <div>
-                        <h1 className="text-3xl font-bold text-gray-900">Project Gallery</h1>
-                        <p className="text-gray-500 mt-1">Pick up right where you left off</p>
-                    </div>
-                </div>
-
-                <div className="mb-8 p-4 bg-blue-50/50 rounded-xl border border-blue-100 flex items-start gap-3">
-                    <AlertCircle className="w-5 h-5 text-blue-500 mt-0.5 flex-shrink-0" />
-                    <div>
-                        <p className="text-sm text-blue-800 mb-1.5 leading-relaxed">
-                            <strong>Note:</strong> When loading a saved project, you must <strong>re-upload your data</strong> in the first step of the workflow. Without the data file, you will face issues and the AI agent won't be able to process new tasks.
-                        </p>
-                        <p className="text-xs italic text-blue-600">
-                            Because of security issues, we do not store, or see your data.
-                        </p>
-                    </div>
-                </div>
-
-                {loading ? (
-                    <div className="flex justify-center items-center py-20">
-                        <Loader2 className="w-10 h-10 animate-spin text-indigo-500" />
-                    </div>
-                ) : projects.length === 0 ? (
-                    <div className="bg-white rounded-2xl border border-gray-200 border-dashed p-12 text-center">
-                        <h3 className="text-xl font-semibold text-gray-700 mb-2">No projects found</h3>
-                        <p className="text-gray-500">You haven't saved any pipeline workspaces to the cloud yet.</p>
-                    </div>
-                ) : (
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                        {projects.map((project) => (
-                            <div key={project.id} className="bg-white rounded-2xl border border-gray-200 shadow-sm hover:shadow-md transition-all overflow-hidden flex flex-col group">
-                                <div className="p-6 flex-1">
-                                    <h3 className="text-lg font-bold text-gray-900 mb-2 truncate">{project.name}</h3>
-                                    <div className="flex items-center gap-2 text-sm text-gray-500 mb-4">
-                                        <span>Last modified:</span>
-                                        <span className="font-medium text-gray-700">{new Date(project.updated_at).toLocaleDateString()}</span>
-                                    </div>
-                                    <div className="flex items-center gap-2 text-sm text-gray-500">
-                                        <span className="inline-block px-2 py-1 bg-gray-100 rounded-md">
-                                            {project.state.dashboard ? 'Includes Dashboard' : 'Pipeline Only'}
-                                        </span>
-                                    </div>
-                                </div>
-                                <div className="border-t border-gray-100 p-4 bg-gray-50/50 flex gap-3">
-                                    <button
-                                        onClick={() => handleOpenProject(project)}
-                                        className="flex-1 bg-indigo-600 text-white font-medium py-2 px-4 rounded-xl shadow-sm hover:bg-indigo-700 transition flex items-center justify-center gap-2"
-                                    >
-                                        Open Workspace <ArrowRight className="w-4 h-4" />
-                                    </button>
-                                    <button
-                                        onClick={() => handleDeleteProject(project.id)}
-                                        className="p-2 text-gray-400 hover:text-red-600 hover:bg-red-50 rounded-xl transition"
-                                        title="Delete Project"
-                                    >
-                                        <Trash2 className="w-5 h-5" />
-                                    </button>
-                                </div>
-                            </div>
-                        ))}
-                    </div>
-                )}
-            </div>
+      <div className="flex h-full items-center justify-center p-6">
+        <div className="card max-w-sm p-6 text-center">
+          <FolderOpen className="mx-auto h-6 w-6 text-ink-faint" />
+          <h1 className="mt-3 text-base font-semibold text-ink">{fr ? 'Connectez-vous pour voir vos projets' : 'Sign in to see your projects'}</h1>
+          <p className="mt-1 text-sm text-ink-muted">{fr ? 'Les projets enregistrés sont liés à votre compte.' : 'Saved projects are tied to your account.'}</p>
+          <button onClick={() => setIsAuthModalOpen(true)} className="btn btn-accent mt-4">{fr ? 'Se connecter' : 'Sign in'}</button>
         </div>
+      </div>
     );
+  }
+
+  const FILTERS: [Filter, string][] = [
+    ['all', fr ? 'Tous' : 'All'],
+    ['progress', fr ? 'En cours' : 'In progress'],
+    ['done', fr ? 'Terminés' : 'Completed'],
+  ];
+
+  return (
+    <div className="h-full overflow-y-auto">
+      <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 md:px-8 md:py-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink">{fr ? 'Projets' : 'Projects'}</h1>
+            <p className="mt-1 text-sm text-ink-muted">
+              {fr ? `${projects.length} projet${projects.length > 1 ? 's' : ''} enregistré${projects.length > 1 ? 's' : ''}` : `${projects.length} saved project${projects.length === 1 ? '' : 's'}`}
+            </p>
+          </div>
+          <button onClick={newProject} className="btn btn-accent"><Plus className="h-4 w-4" /> {fr ? 'Nouveau projet' : 'New project'}</button>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {FILTERS.map(([k, label]) => (
+            <button
+              key={k}
+              onClick={() => setFilter(k)}
+              className={`rounded-full px-3 py-1.5 text-sm font-medium transition-colors ${filter === k ? 'bg-ink text-white' : 'border border-zinc-200 bg-white text-ink-soft hover:bg-zinc-50'}`}
+            >
+              {label}
+            </button>
+          ))}
+          <label className="ml-auto flex w-full items-center gap-2 rounded-lg border border-zinc-200 bg-white px-2.5 py-1.5 sm:w-64">
+            <Search className="h-3.5 w-3.5 text-ink-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={fr ? 'Rechercher par nom' : 'Search by name'}
+              className="w-full bg-transparent text-sm focus:outline-none"
+            />
+          </label>
+        </div>
+
+        <div className="flex items-start gap-2 rounded-xl border border-zinc-200 bg-white px-4 py-3 text-xs leading-relaxed text-ink-muted">
+          <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          {fr
+            ? 'Pour votre sécurité, les projets gardent vos résultats mais pas vos données brutes : réimportez le fichier pour relancer des étapes IA.'
+            : 'For your security, projects keep your results but not your raw data: re-import the file to run new AI steps.'}
+        </div>
+
+        {loading && !projects.length ? (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {[0, 1, 2].map((i) => <div key={i} className="skeleton h-44 rounded-2xl" />)}
+          </div>
+        ) : !list.length ? (
+          <div className="card border-dashed p-10 text-center">
+            <div className="text-sm font-semibold text-ink">{projects.length ? (fr ? 'Aucun résultat' : 'No matching project') : (fr ? 'Aucun projet pour le moment' : 'No projects yet')}</div>
+            <p className="mt-1 text-sm text-ink-muted">{fr ? 'Enregistrez un espace de travail pour le retrouver ici.' : 'Save a workspace to find it here.'}</p>
+          </div>
+        ) : (
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {list.map((p) => {
+              const prog = projectProgress(p.steps, language);
+              const color = projectColor(p.id);
+              return (
+                <div key={p.id} className="card card-hover group relative flex flex-col gap-3 p-4">
+                  <button onClick={() => open(p)} className="absolute inset-0 rounded-2xl" aria-label={`${fr ? 'Ouvrir' : 'Open'} ${p.name}`} />
+                  <div className="flex h-20 items-end gap-1.5 rounded-xl bg-zinc-50 px-4 pb-3 pt-4" aria-hidden>
+                    {Array.from({ length: 7 }, (_, i) => (
+                      <span
+                        key={i}
+                        className="flex-1 rounded-t"
+                        style={{ height: `${30 + ((i * 37 + p.id.charCodeAt(i % p.id.length)) % 60)}%`, background: color, opacity: i < prog.done ? 0.85 : 0.18 }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-xs font-semibold text-white" style={{ background: color }}>
+                      {(p.name.trim()[0] || '?').toUpperCase()}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold text-ink">{p.name}</div>
+                      <div className="text-xs text-ink-faint">{fr ? 'Modifié' : 'Edited'} {relativeTime(p.updated_at, language)}</div>
+                    </div>
+                    {opening === p.id && <Loader2 className="h-4 w-4 animate-spin text-ink-muted" />}
+                    <button
+                      onClick={() => setToDelete(p)}
+                      className="btn-icon relative z-10 opacity-0 transition-opacity focus:opacity-100 group-hover:opacity-100"
+                      aria-label={fr ? 'Supprimer' : 'Delete'}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${prog.complete ? 'bg-emerald-50 text-emerald-700' : 'bg-accent-50 text-accent-700'}`}>{prog.label}</span>
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-zinc-100">
+                      <span className={`block h-full rounded-full ${prog.complete ? 'bg-emerald-500' : 'bg-accent-600'}`} style={{ width: `${(prog.done / prog.total) * 100}%` }} />
+                    </span>
+                    <span className="text-[11px] tabular-nums text-ink-muted">{prog.done}/{prog.total}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      <Modal isOpen={!!toDelete} onClose={() => setToDelete(null)} title={fr ? 'Supprimer le projet ?' : 'Delete project?'} size="sm">
+        <p className="text-sm leading-relaxed text-ink-muted">
+          {fr ? `« ${toDelete?.name} » sera supprimé définitivement. Les tableaux de bord intégrés restent en ligne tant que leur lien n'est pas révoqué.` : `"${toDelete?.name}" will be deleted permanently. Embedded dashboards stay online until their link is revoked.`}
+        </p>
+        <div className="mt-6 flex justify-end gap-2">
+          <button className="btn btn-secondary" onClick={() => setToDelete(null)}>{fr ? 'Annuler' : 'Cancel'}</button>
+          <button className="btn btn-danger" onClick={remove}>{fr ? 'Supprimer' : 'Delete'}</button>
+        </div>
+      </Modal>
+    </div>
+  );
 };

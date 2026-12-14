@@ -110,8 +110,16 @@ export interface AppState {
   setCurrentView: (view: 'workflow' | 'gallery') => void;
   currentProjectId: string | null;
   setCurrentProjectId: (id: string | null) => void;
+  currentProjectName: string | null;
+  setCurrentProjectName: (name: string | null) => void;
+  /** Bumped after a project is saved or deleted so project lists refetch. */
+  projectsVersion: number;
+  bumpProjects: () => void;
+  /** Mobile navigation drawer (not persisted). */
+  mobileNavOpen: boolean;
+  setMobileNavOpen: (open: boolean) => void;
   serializeState: () => Record<string, any>;
-  restoreState: (savedState: Record<string, any>, projectId?: string) => void;
+  restoreState: (savedState: Record<string, any>, projectId?: string, projectName?: string) => void;
   language: string;
   setLanguage: (lang: string) => void;
 }
@@ -164,6 +172,9 @@ export const useStore = create<AppState>()(
 
       currentView: 'workflow',
       currentProjectId: null,
+      currentProjectName: null,
+      projectsVersion: 0,
+      mobileNavOpen: false,
       isSaveModalOpen: false,
       isAuthModalOpen: false,
       isDictionaryModalOpen: false,
@@ -177,6 +188,9 @@ export const useStore = create<AppState>()(
       setHasSeenAgentPowerIntro: (seen) => set({ hasSeenAgentPowerIntro: seen }),
       setCurrentView: (view) => set({ currentView: view }),
       setCurrentProjectId: (id) => set({ currentProjectId: id }),
+      setCurrentProjectName: (name) => set({ currentProjectName: name }),
+      bumpProjects: () => set((s) => ({ projectsVersion: s.projectsVersion + 1 })),
+      setMobileNavOpen: (open) => set({ mobileNavOpen: open }),
 
       language: 'en',
       setLanguage: (lang) => set({ language: lang }),
@@ -208,12 +222,14 @@ export const useStore = create<AppState>()(
         };
       },
 
-      restoreState: (savedState, projectId) =>
+      restoreState: (savedState, projectId, projectName) =>
         set((state) => ({
           ...state,
           ...savedState, // Inject saved configurations
           currentView: 'workflow', // Jump to workspace
           currentProjectId: projectId || null, // Set project ID from argument
+          currentProjectName: projectName || null,
+          currentStep: -1, // Always land on the project home
           // Clear data arrays during a load, so it prompts user to 'load data' when necessary
           sampleData: null,
           fullTableData: null,
@@ -356,6 +372,8 @@ export const useStore = create<AppState>()(
           generatedTcds: [],
           currentView: 'workflow',
           currentProjectId: null,
+          currentProjectName: null,
+          mobileNavOpen: false,
           isSaveModalOpen: false,
           isAuthModalOpen: false,
           isDictionaryModalOpen: false,
@@ -369,7 +387,7 @@ export const useStore = create<AppState>()(
       storage: createJSONStorage(() => idbStorage),
       partialize: (state) => {
         // Exclude ephemeral UI states or Auth objects that Supabase handles independently
-        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, isDictionaryModalOpen, resumeUploadCallback, ...persistedState } = state;
+        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, isDictionaryModalOpen, resumeUploadCallback, mobileNavOpen, projectsVersion, ...persistedState } = state;
         return persistedState;
       },
     }
