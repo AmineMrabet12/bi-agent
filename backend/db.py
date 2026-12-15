@@ -344,6 +344,7 @@ def init_db(wait_seconds: int = 30) -> None:
                     "(or ./run.sh), then try again."
                 ) from e
             time.sleep(1)
+    import datalab.tables  # noqa: F401  (registers the lab_* tables on metadata)
     metadata.create_all(engine)
     _migrate()
     _import_legacy_sqlite()
@@ -364,8 +365,9 @@ _MIGRATIONS = [
 
 def _migrate() -> None:
     insp = inspect(engine)
+    from datalab.tables import LAB_MIGRATIONS
     with engine.begin() as c:
-        for table, column, ddl in _MIGRATIONS:
+        for table, column, ddl in _MIGRATIONS + LAB_MIGRATIONS:
             if column in {col["name"] for col in insp.get_columns(table)}:
                 continue
             if engine.dialect.name == "sqlite":

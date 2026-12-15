@@ -115,6 +115,16 @@ class Settings:
     # --- Storage -----------------------------------------------------------
     data_dir: Path = Path(os.getenv("DATA_DIR", str(Path(__file__).resolve().parent / ".data")))
 
+    # --- Data Lab (cloud data infrastructure) -------------------------------
+    # The Agent BI AWS account that customers' AgentBIRead/AgentBIDeploy roles trust.
+    lab_aws_platform_account_id: str = os.getenv("LAB_AWS_PLATFORM_ACCOUNT_ID", "")
+    # Credentials of that account come from the standard AWS chain (AWS_PROFILE, AWS_ACCESS_KEY_ID...,
+    # or the instance role); this profile name overrides it when set.
+    lab_aws_profile: str = os.getenv("LAB_AWS_PROFILE", "")
+    # Public S3 URL of infra/connect/aws-byo.yaml, needed for the one-click CloudFormation link.
+    lab_aws_template_url: str = os.getenv("LAB_AWS_TEMPLATE_URL", "")
+    lab_regions: List[str] = field(default_factory=lambda: _list("LAB_REGIONS", "eu-west-3"))
+
     # --- White-label branding (served to the frontend) ---------------------
     brand_name: str = os.getenv("BRAND_NAME", "Agent BI")
     brand_logo_url: str = os.getenv("BRAND_LOGO_URL", "")

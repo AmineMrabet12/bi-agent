@@ -25,6 +25,7 @@ import billing
 import datasources
 import metrics_api
 import oauth
+from datalab.router import router as datalab_router
 import embed_filters
 import sharing
 import storage
@@ -64,6 +65,7 @@ app.include_router(billing.router)
 app.include_router(metrics_api.router)
 app.include_router(automation.router)
 app.include_router(oauth.router)
+app.include_router(datalab_router)
 
 processor = DataProcessor()
 Lang = Literal["en", "fr"]

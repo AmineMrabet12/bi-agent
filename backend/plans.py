@@ -24,6 +24,10 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "filtered_embeds": False,
         "white_label": False,
         "pptx": True,
+        # Data Lab
+        "lab_connections": 0,
+        "lab_blueprints": 0,
+        "lab_managed_tenant": False,
     },
     "pro": {
         "label": "Pro",
@@ -39,6 +43,10 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "filtered_embeds": False,
         "white_label": False,
         "pptx": True,
+        # Data Lab
+        "lab_connections": 1,
+        "lab_blueprints": 3,
+        "lab_managed_tenant": False,
     },
     "agency": {
         "label": "Agency",
@@ -54,6 +62,10 @@ PLANS: Dict[str, Dict[str, Any]] = {
         "filtered_embeds": True,
         "white_label": True,
         "pptx": True,
+        # Data Lab
+        "lab_connections": 10,
+        "lab_blueprints": -1,
+        "lab_managed_tenant": True,
     },
 }
 
