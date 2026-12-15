@@ -1,0 +1,275 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Agent BI Data Lab access. Creates AgentBIRead (read-only: list and read data, catalog and queries)
+  and AgentBIDeploy (creates agentbi-* resources only). Both can be assumed only by the Agent BI
+  platform account, and only with your workspace's ExternalId. Roles that AgentBIDeploy creates
+  always carry the AgentBIBoundary permission boundary. Delete this stack to revoke all access.
+
+Parameters:
+  PlatformAccountId:
+    Type: String
+    Description: The Agent BI AWS account allowed to assume these roles (shown in Agent BI).
+    AllowedPattern: "^[0-9]{12}$"
+    # agentbi:default PlatformAccountId
+  ExternalId:
+    Type: String
+    Description: Your workspace's ExternalId (shown in Agent BI). It prevents other Agent BI customers from using these roles.
+    AllowedPattern: "^[A-Za-z0-9+=,.@:/_-]{16,1224}$"
+    # agentbi:default ExternalId
+
+Resources:
+  # Limits every role created by AgentBIDeploy (Glue job roles, crawler roles...): data services on
+  # agentbi resources and read access to your data, never IAM.
+  AgentBIBoundary:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: AgentBIBoundary
+      Description: Permission boundary for roles created by Agent BI.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: DataServices
+            Effect: Allow
+            Action:
+              - s3:GetObject
+              - s3:PutObject
+              - s3:DeleteObject
+              - s3:ListBucket
+              - s3:GetBucketLocation
+              - glue:*
+              - athena:*
+              - logs:CreateLogGroup
+              - logs:CreateLogStream
+              - logs:PutLogEvents
+              - cloudwatch:PutMetricData
+              - kms:Decrypt
+              - kms:Encrypt
+              - kms:GenerateDataKey
+              - lakeformation:GetDataAccess
+            Resource: "*"
+          - Sid: NoIdentityChanges
+            Effect: Deny
+            Action:
+              - iam:*
+              - organizations:*
+              - sts:AssumeRole
+            Resource: "*"
+
+  AgentBIRead:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AgentBIRead
+      Description: Agent BI reads data, schemas and query results. Used to verify the connection and discover datasets.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${PlatformAccountId}:root"
+            Action:
+              - sts:AssumeRole
+              - sts:TagSession
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: AgentBIReadAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListAndReadData
+                Effect: Allow
+                Action:
+                  - s3:ListAllMyBuckets
+                  - s3:GetBucketLocation
+                  - s3:ListBucket
+                  - s3:GetObject
+                Resource: "*"
+              - Sid: Catalog
+                Effect: Allow
+                Action:
+                  - glue:GetDatabase
+                  - glue:GetDatabases
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:GetPartitions
+                  - lakeformation:GetDataAccess
+                Resource: "*"
+              - Sid: Queries
+                Effect: Allow
+                Action:
+                  - athena:GetWorkGroup
+                  - athena:ListWorkGroups
+                  - athena:ListDataCatalogs
+                  - athena:StartQueryExecution
+                  - athena:GetQueryExecution
+                  - athena:GetQueryResults
+                  - athena:StopQueryExecution
+                Resource: "*"
+              - Sid: QueryResults
+                Effect: Allow
+                Action:
+                  - s3:PutObject
+                Resource: !Sub "arn:${AWS::Partition}:s3:::agentbi-*/athena-results/*"
+              - Sid: Decrypt
+                Effect: Allow
+                Action: kms:Decrypt
+                Resource: "*"
+                Condition:
+                  StringLike:
+                    kms:ViaService:
+                      - !Sub "s3.${AWS::Region}.amazonaws.com"
+                      - !Sub "glue.${AWS::Region}.amazonaws.com"
+
+  AgentBIDeploy:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: AgentBIDeploy
+      Description: Agent BI deploys approved blueprints. It can only create and change agentbi-* resources.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${PlatformAccountId}:root"
+            Action:
+              - sts:AssumeRole
+              - sts:TagSession
+            Condition:
+              StringEquals:
+                sts:ExternalId: !Ref ExternalId
+      Policies:
+        - PolicyName: AgentBIDeployAccess
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadEverywhere
+                Effect: Allow
+                Action:
+                  - s3:ListAllMyBuckets
+                  - s3:GetBucket*
+                  - s3:ListBucket
+                  - glue:Get*
+                  - athena:Get*
+                  - athena:List*
+                  - kms:DescribeKey
+                  - kms:ListAliases
+                  - iam:GetRole
+                  - iam:GetPolicy
+                  - iam:ListRolePolicies
+                  - iam:ListAttachedRolePolicies
+                  - scheduler:GetSchedule
+                  - scheduler:ListSchedules
+                  - cloudwatch:DescribeAlarms
+                Resource: "*"
+              - Sid: ManageAgentBIBuckets
+                Effect: Allow
+                Action: s3:*
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:s3:::agentbi-*"
+                  - !Sub "arn:${AWS::Partition}:s3:::agentbi-*/*"
+              - Sid: ManageAgentBICatalogAndJobs
+                Effect: Allow
+                Action: glue:*
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:glue:*:${AWS::AccountId}:catalog"
+                  - !Sub "arn:${AWS::Partition}:glue:*:${AWS::AccountId}:database/agentbi_*"
+                  - !Sub "arn:${AWS::Partition}:glue:*:${AWS::AccountId}:table/agentbi_*/*"
+                  - !Sub "arn:${AWS::Partition}:glue:*:${AWS::AccountId}:crawler/agentbi-*"
+                  - !Sub "arn:${AWS::Partition}:glue:*:${AWS::AccountId}:job/agentbi-*"
+                  - !Sub "arn:${AWS::Partition}:glue:*:${AWS::AccountId}:trigger/agentbi-*"
+              - Sid: ManageAgentBIWorkgroups
+                Effect: Allow
+                Action: athena:*
+                Resource: !Sub "arn:${AWS::Partition}:athena:*:${AWS::AccountId}:workgroup/agentbi-*"
+              - Sid: ManageAgentBISchedulesAndAlarms
+                Effect: Allow
+                Action:
+                  - scheduler:*
+                  - cloudwatch:PutMetricAlarm
+                  - cloudwatch:DeleteAlarms
+                  - cloudwatch:TagResource
+                  - logs:*
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:scheduler:*:${AWS::AccountId}:schedule/*/agentbi-*"
+                  - !Sub "arn:${AWS::Partition}:scheduler:*:${AWS::AccountId}:schedule-group/agentbi-*"
+                  - !Sub "arn:${AWS::Partition}:cloudwatch:*:${AWS::AccountId}:alarm:agentbi-*"
+                  - !Sub "arn:${AWS::Partition}:logs:*:${AWS::AccountId}:log-group:/agentbi/*"
+              - Sid: CreateTaggedKeys
+                Effect: Allow
+                Action:
+                  - kms:CreateKey
+                  - kms:TagResource
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:RequestTag/agentbi:managed: "true"
+              - Sid: ManageAgentBIKeys
+                Effect: Allow
+                Action:
+                  - kms:*
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    aws:ResourceTag/agentbi:managed: "true"
+              - Sid: AgentBIKeyAliases
+                Effect: Allow
+                Action:
+                  - kms:CreateAlias
+                  - kms:DeleteAlias
+                  - kms:UpdateAlias
+                Resource: !Sub "arn:${AWS::Partition}:kms:*:${AWS::AccountId}:alias/agentbi-*"
+              - Sid: CreateRolesOnlyWithBoundary
+                Effect: Allow
+                Action:
+                  - iam:CreateRole
+                  - iam:PutRolePolicy
+                  - iam:AttachRolePolicy
+                  - iam:DetachRolePolicy
+                  - iam:DeleteRolePolicy
+                  - iam:PutRolePermissionsBoundary
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/agentbi-*"
+                Condition:
+                  StringEquals:
+                    iam:PermissionsBoundary: !Ref AgentBIBoundary
+              - Sid: ManageAgentBIRoles
+                Effect: Allow
+                Action:
+                  - iam:DeleteRole
+                  - iam:TagRole
+                  - iam:UntagRole
+                  - iam:UpdateRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/agentbi-*"
+              - Sid: PassAgentBIRolesToServices
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/agentbi-*"
+                Condition:
+                  StringEquals:
+                    iam:PassedToService:
+                      - glue.amazonaws.com
+                      - scheduler.amazonaws.com
+              - Sid: NeverRemoveTheBoundary
+                Effect: Deny
+                Action:
+                  - iam:DeleteRolePermissionsBoundary
+                  - iam:CreatePolicyVersion
+                  - iam:DeletePolicy
+                  - iam:SetDefaultPolicyVersion
+                Resource: "*"
+
+Outputs:
+  AccountId:
+    Description: Paste into Agent BI as the AWS account id.
+    Value: !Ref AWS::AccountId
+  ReadRoleArn:
+    Description: Paste into Agent BI as the read role ARN.
+    Value: !GetAtt AgentBIRead.Arn
+  DeployRoleArn:
+    Description: Paste into Agent BI as the deploy role ARN.
+    Value: !GetAtt AgentBIDeploy.Arn
+  BoundaryPolicyArn:
+    Description: Permission boundary attached to every role Agent BI creates.
+    Value: !Ref AgentBIBoundary

@@ -238,6 +238,56 @@ actions = {e["action"] for e in entries}
 assert {"lab.connection.create", "lab.connection.verify", "lab.connection.delete"} <= actions, actions
 assert len(lab("GET", "/connections", A, TEAM).json()["connections"]) == 1
 
+step("AWS setup: ExternalId per workspace, quick-create link, template with the workspace's values")
+import yaml
+from urllib.parse import parse_qs, urlparse
+assert c.get("/api/lab/providers/aws/setup", headers=H(C, TEAM)).status_code == 403, "viewers do not get the ExternalId"
+s1 = c.get("/api/lab/providers/aws/setup", headers=H(B, TEAM)).json()
+assert s1["configured"] and s1["external_id"] == EXT_TEAM and s1["platform_account_id"] == "999988887777"
+q = parse_qs(urlparse(s1["quick_create_url"]).fragment.split("?", 1)[1])
+assert q["param_ExternalId"] == [EXT_TEAM] and q["param_PlatformAccountId"] == ["999988887777"]
+assert q["templateURL"] == [os.environ["LAB_AWS_TEMPLATE_URL"]] and s1["quick_create_url"].startswith("https://eu-west-3.console.aws.amazon.com/")
+s_personal = c.get("/api/lab/providers/aws/setup", headers=H(A, personal_a)).json()
+assert s_personal["external_id"] != EXT_TEAM, "each workspace has its own ExternalId"
+assert c.get("/api/lab/providers/aws/setup", headers=H(B, TEAM)).json()["external_id"] == EXT_TEAM, "stable"
+r = c.get("/api/lab/providers/aws/template", headers=H(B, TEAM))
+assert r.status_code == 200 and "attachment" in r.headers["content-disposition"], r.text
+
+
+class CfnLoader(yaml.SafeLoader):
+    pass
+
+
+CfnLoader.add_multi_constructor("!", lambda loader, suffix, node: {
+    suffix: (loader.construct_scalar(node) if isinstance(node, yaml.ScalarNode) else
+             loader.construct_sequence(node) if isinstance(node, yaml.SequenceNode) else loader.construct_mapping(node))})
+tpl = yaml.load(r.text, Loader=CfnLoader)
+assert tpl["Parameters"]["ExternalId"]["Default"] == EXT_TEAM
+assert tpl["Parameters"]["PlatformAccountId"]["Default"] == "999988887777"
+for role in ("AgentBIRead", "AgentBIDeploy"):
+    props = tpl["Resources"][role]["Properties"]
+    trust = props["AssumeRolePolicyDocument"]["Statement"][0]
+    assert props["RoleName"] == role and props["MaxSessionDuration"] <= 3600
+    assert set(trust["Action"]) == {"sts:AssumeRole", "sts:TagSession"}, "session tags need sts:TagSession"
+    assert trust["Condition"]["StringEquals"]["sts:ExternalId"] == {"Ref": "ExternalId"}
+    assert "PlatformAccountId" in trust["Principal"]["AWS"]["Sub"]
+read_actions = {a for st in tpl["Resources"]["AgentBIRead"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+                for a in ([st["Action"]] if isinstance(st["Action"], str) else st["Action"])}
+assert {"s3:ListAllMyBuckets", "glue:GetDatabases"} <= read_actions
+assert not any(a.startswith(("iam:", "s3:Delete", "glue:Create", "glue:Delete")) for a in read_actions)
+deploy = {st["Sid"]: st for st in tpl["Resources"]["AgentBIDeploy"]["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]}
+assert deploy["CreateRolesOnlyWithBoundary"]["Condition"]["StringEquals"]["iam:PermissionsBoundary"] == {"Ref": "AgentBIBoundary"}
+assert deploy["NeverRemoveTheBoundary"]["Effect"] == "Deny"
+assert set(tpl["Outputs"]) >= {"AccountId", "ReadRoleArn", "DeployRoleArn"}
+assert "agentbi:default" not in r.text
+os.environ["LAB_AWS_PLATFORM_ACCOUNT_ID"] = ""
+import config  # noqa: E402
+object.__setattr__(config.settings, "lab_aws_platform_account_id", "")
+r = c.get("/api/lab/providers/aws/setup", headers=H(B, TEAM)).json()
+assert not r["configured"] and r["quick_create_url"] is None and r["external_id"] == EXT_TEAM
+assert c.get("/api/lab/providers/aws/template", headers=H(B, TEAM)).status_code == 503
+object.__setattr__(config.settings, "lab_aws_platform_account_id", "999988887777")
+
 step("broker boundary: only broker.py builds AWS clients or calls STS")
 for py in (BACKEND / "datalab").rglob("*.py"):
     if py.name == "broker.py":

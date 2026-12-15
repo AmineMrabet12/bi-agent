@@ -8,10 +8,11 @@ from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends
 from fastapi.concurrency import run_in_threadpool
+from fastapi.responses import Response
 
 from config import settings
 from context import Ctx, editor_ctx, get_ctx
-from datalab import connections
+from datalab import connections, setup
 from datalab.schemas import ConnectionCreate
 
 router = APIRouter(prefix="/api/lab", tags=["data-lab"])
@@ -51,6 +52,19 @@ PROVIDERS: List[Dict[str, Any]] = [
 @router.get("/providers")
 def providers(ctx: Ctx = Depends(get_ctx)):
     return {"providers": PROVIDERS, "regions": settings.lab_regions}
+
+
+@router.get("/providers/aws/setup")
+def aws_setup(ctx: Ctx = Depends(editor_ctx)):
+    """ExternalId and CloudFormation launch details. Editors only: the ExternalId guards the roles."""
+    return setup.aws_setup(ctx)
+
+
+@router.get("/providers/aws/template")
+def aws_template(ctx: Ctx = Depends(editor_ctx)):
+    return Response(setup.render_template(ctx), media_type="application/x-yaml",
+                    headers={"Content-Disposition": 'attachment; filename="agentbi-aws-access.yaml"',
+                             "Cache-Control": "no-store"})
 
 
 # ---------------------------------------------------------------------------
