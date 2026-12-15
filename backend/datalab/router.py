@@ -7,9 +7,12 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from fastapi import APIRouter, Depends
+from fastapi.concurrency import run_in_threadpool
 
 from config import settings
-from context import Ctx, get_ctx
+from context import Ctx, editor_ctx, get_ctx
+from datalab import connections
+from datalab.schemas import ConnectionCreate
 
 router = APIRouter(prefix="/api/lab", tags=["data-lab"])
 
@@ -48,3 +51,27 @@ PROVIDERS: List[Dict[str, Any]] = [
 @router.get("/providers")
 def providers(ctx: Ctx = Depends(get_ctx)):
     return {"providers": PROVIDERS, "regions": settings.lab_regions}
+
+
+# ---------------------------------------------------------------------------
+# Connections
+# ---------------------------------------------------------------------------
+@router.get("/connections")
+def list_connections(ctx: Ctx = Depends(get_ctx)):
+    return {"connections": connections.list_connections(ctx)}
+
+
+@router.post("/connections")
+def create_connection(req: ConnectionCreate, ctx: Ctx = Depends(editor_ctx)):
+    return connections.create(ctx, req)
+
+
+@router.delete("/connections/{connection_id}")
+def delete_connection(connection_id: str, ctx: Ctx = Depends(editor_ctx)):
+    connections.remove(ctx, connection_id)
+    return {"deleted": True}
+
+
+@router.post("/connections/{connection_id}/verify")
+async def verify_connection(connection_id: str, ctx: Ctx = Depends(editor_ctx)):
+    return await run_in_threadpool(connections.verify, ctx, connection_id)

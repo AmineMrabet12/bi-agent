@@ -85,7 +85,10 @@ async def unhandled(request: Request, exc: Exception):
 async def invalid_request(request: Request, exc: RequestValidationError):
     first = exc.errors()[0] if exc.errors() else {}
     where = ".".join(str(p) for p in first.get("loc", [])[1:])
-    return JSONResponse(status_code=422, content={"detail": f"Invalid request: {where} {first.get('msg', '')}".strip()})
+    msg = str(first.get("msg", ""))
+    if msg.startswith("Value error, "):  # our own validators write messages meant for people
+        return JSONResponse(status_code=422, content={"detail": msg[len("Value error, "):]})
+    return JSONResponse(status_code=422, content={"detail": f"Invalid request: {where} {msg}".strip()})
 
 
 @app.on_event("startup")

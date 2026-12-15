@@ -113,6 +113,8 @@ run_tests() {
   (cd "$ROOT" && "$PY" backend/tests/smoke_test.py)
   info "Backend feature test: teams, live data, sharing, billing, alerts, SSO (all external services mocked)"
   (cd "$ROOT" && "$PY" backend/tests/features_test.py)
+  info "Backend Data Lab test: cloud connections, roles, plan limits, credential broker (AWS simulated)"
+  (cd "$ROOT" && "$PY" backend/tests/datalab_test.py)
   info "Frontend type-check + production build"
   (cd "$FRONT" && npm run build --silent >/dev/null && rm -rf dist)
   info "All tests passed"
