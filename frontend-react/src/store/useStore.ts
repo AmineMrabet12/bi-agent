@@ -15,6 +15,8 @@ const idbStorage: StateStorage = {
   },
 };
 
+export type DataLabTab = 'connectors' | 'agent' | 'blueprints' | 'runs' | 'resources';
+
 export interface Workspace {
   id: string;
   name: string;
@@ -119,8 +121,10 @@ export interface AppState {
   setHasSeenAgentPowerIntro: (seen: boolean) => void;
 
   // --- Project Gallery Additions ---
-  currentView: 'workflow' | 'gallery' | 'settings';
-  setCurrentView: (view: 'workflow' | 'gallery' | 'settings') => void;
+  currentView: 'workflow' | 'gallery' | 'settings' | 'datalab';
+  setCurrentView: (view: 'workflow' | 'gallery' | 'settings' | 'datalab') => void;
+  dataLabTab: DataLabTab;
+  openDataLab: (tab?: DataLabTab) => void;
   settingsTab: string;
   openSettings: (tab?: string) => void;
   /** Live data source the current project is connected to (refreshable). */
@@ -199,6 +203,7 @@ export const useStore = create<AppState>()(
 
       currentView: 'workflow',
       settingsTab: 'workspace',
+      dataLabTab: 'connectors',
       dataSourceId: null,
       templateId: null,
       lastRefreshedAt: null,
@@ -220,6 +225,7 @@ export const useStore = create<AppState>()(
       setResumeUploadCallback: (cb) => set({ resumeUploadCallback: cb }),
       setHasSeenAgentPowerIntro: (seen) => set({ hasSeenAgentPowerIntro: seen }),
       setCurrentView: (view) => set({ currentView: view }),
+      openDataLab: (tab) => set((s) => ({ currentView: 'datalab', dataLabTab: tab || s.dataLabTab, mobileNavOpen: false })),
       openSettings: (tab) => set((s) => ({ currentView: 'settings', settingsTab: tab || s.settingsTab, mobileNavOpen: false })),
       setDataSourceId: (id) => set({ dataSourceId: id }),
       setTemplateId: (id) => set({ templateId: id }),

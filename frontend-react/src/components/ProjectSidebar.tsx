@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { Check, LayoutGrid, LogIn, Plus, Search, X } from 'lucide-react';
+import { Check, FlaskConical, LayoutGrid, LogIn, Plus, Search, X } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { useStore } from '../store/useStore';
 import { BrandMark } from './BrandMark';
@@ -7,6 +8,7 @@ import { Modal } from './Modal';
 import { openProject, projectColor, projectProgress, useProjects } from '../lib/projects';
 import { WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { canEdit, useCurrentWorkspace } from '../lib/workspace';
+import { DATA_LAB_TABS } from './datalab/DataLabView';
 
 const COPY = {
   en: {
@@ -62,8 +64,9 @@ const Avatar: React.FC<{ name: string; color: string }> = ({ name, color }) => (
 export const ProjectSidebar: React.FC<{ onNavigate?: () => void; className?: string }> = ({ onNavigate, className = '' }) => {
   const {
     user, language, currentView, setCurrentView, currentProjectId, currentProjectName, sessionId, steps,
-    reset, setCurrentStep, setIsAuthModalOpen, setIsSaveModalOpen,
+    reset, setCurrentStep, setIsAuthModalOpen, setIsSaveModalOpen, dataLabTab, openDataLab,
   } = useStore();
+  const { t } = useTranslation();
   const c = COPY[language === 'fr' ? 'fr' : 'en'];
   const { projects, loading } = useProjects();
   const editable = canEdit(useCurrentWorkspace());
@@ -150,6 +153,36 @@ export const ProjectSidebar: React.FC<{ onNavigate?: () => void; className?: str
           <span className="flex-1">{c.all}</span>
           {user && projects.length > 0 && <span className="text-xs tabular-nums text-ink-faint">{projects.length}</span>}
         </button>
+        {user && (
+          <div>
+            <button
+              onClick={() => { openDataLab(); onNavigate?.(); }}
+              aria-expanded={currentView === 'datalab'}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition-colors ${
+                currentView === 'datalab' ? 'bg-zinc-100 font-medium text-ink' : 'text-ink-soft hover:bg-zinc-50 hover:text-ink'
+              }`}
+            >
+              <FlaskConical className="h-4 w-4 shrink-0 text-ink-muted" />
+              <span className="flex-1">{t('lab.title')}</span>
+            </button>
+            {currentView === 'datalab' && (
+              <div className="ml-[18px] mt-0.5 space-y-0.5 border-l border-zinc-200 pl-2">
+                {DATA_LAB_TABS.map(({ id }) => (
+                  <button
+                    key={id}
+                    onClick={() => { openDataLab(id); onNavigate?.(); }}
+                    aria-current={dataLabTab === id ? 'page' : undefined}
+                    className={`block w-full rounded-md px-2 py-1 text-left text-[13px] transition-colors ${
+                      dataLabTab === id ? 'font-medium text-ink' : 'text-ink-muted hover:text-ink'
+                    }`}
+                  >
+                    {t(`lab.tabs.${id}`)}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-3 pb-3">

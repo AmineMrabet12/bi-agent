@@ -5,6 +5,7 @@ import { TopBar } from './TopBar';
 import { Workflow } from './Workflow';
 import { GalleryView } from './GalleryView';
 import { SettingsView } from './SettingsView';
+import { DataLabView } from './datalab/DataLabView';
 import { DataDictionaryModal } from './DataDictionaryModal';
 import { useStore } from '../store/useStore';
 
@@ -41,7 +42,10 @@ export const AppShell: React.FC = () => {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TopBar />
         <main className="flex-1 overflow-hidden">
-          {currentView === 'gallery' ? <GalleryView /> : currentView === 'settings' ? <SettingsView /> : <Workflow />}
+          {currentView === 'gallery' ? <GalleryView />
+            : currentView === 'settings' ? <SettingsView />
+            : currentView === 'datalab' ? <DataLabView />
+            : <Workflow />}
         </main>
       </div>
       <DataDictionaryModal />

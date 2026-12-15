@@ -1,4 +1,5 @@
 import React from 'react';
+import { useTranslation } from 'react-i18next';
 import { ChevronRight, Menu } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { UserMenu } from './UserMenu';
@@ -10,7 +11,8 @@ const STEP = {
 };
 
 export const TopBar: React.FC = () => {
-  const { currentStep, currentView, currentProjectName, language, setCurrentStep, setCurrentView, setMobileNavOpen } = useStore();
+  const { currentStep, currentView, currentProjectName, language, setCurrentStep, setCurrentView, setMobileNavOpen, dataLabTab, openDataLab } = useStore();
+  const { t } = useTranslation();
   const fr = language === 'fr';
   const project = currentProjectName || (fr ? 'Projet sans titre' : 'Untitled project');
 
@@ -22,9 +24,17 @@ export const TopBar: React.FC = () => {
         </button>
         <BrandMark className="mr-1 md:hidden" />
         <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 md:flex">
-          <button onClick={() => setCurrentView('gallery')} className="text-ink-muted hover:text-ink">
-            {fr ? 'Projets' : 'Projects'}
-          </button>
+          {currentView === 'datalab' ? (
+            <>
+              <button onClick={() => openDataLab('connectors')} className="text-ink-muted hover:text-ink">{t('lab.title')}</button>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
+              <span className="truncate font-medium text-ink">{t(`lab.tabs.${dataLabTab}`)}</span>
+            </>
+          ) : (
+            <button onClick={() => setCurrentView('gallery')} className="text-ink-muted hover:text-ink">
+              {fr ? 'Projets' : 'Projects'}
+            </button>
+          )}
           {currentView === 'workflow' && (
             <>
               <ChevronRight className="h-3.5 w-3.5 shrink-0 text-zinc-300" />
