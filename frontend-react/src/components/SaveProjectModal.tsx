@@ -29,16 +29,19 @@ export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
         setSaving(true);
         try {
             const stateSnapshot = serializeState();
+            // The session's data is stored with the project so it reopens, refreshes and shares without re-import.
+            const { sessionId, dataSourceId } = useStore.getState();
+            const extra = { session_id: sessionId, data_source_id: dataSourceId };
 
             if (currentProjectId) {
                 // Update existing project
-                await updateProject(currentProjectId, { name: projectName.trim(), state: stateSnapshot });
+                await updateProject(currentProjectId, { name: projectName.trim(), state: stateSnapshot, ...extra });
                 setCurrentProjectName(projectName.trim());
                 bumpProjects();
                 toast.success('Project updated');
             } else {
                 // Insert new project
-                const data = await createProject(projectName.trim(), stateSnapshot);
+                const data = await createProject(projectName.trim(), stateSnapshot, extra);
                 setCurrentProjectId(data.id);
                 setCurrentProjectName(projectName.trim());
                 bumpProjects();
@@ -87,8 +90,8 @@ export const SaveProjectModal: React.FC<Props> = ({ isOpen, onClose }) => {
                 <form onSubmit={handleSave} className="p-6">
                     <p className="mb-5 text-sm leading-relaxed text-ink-muted">
                         {currentProjectId
-                            ? 'This overwrites the saved version of this project with your current work.'
-                            : 'Saved projects appear in the sidebar so you can reopen them later. Your raw data file is not stored.'}
+                            ? 'This updates the saved project with your current work. The previous version stays in its history.'
+                            : 'Saved projects appear in the sidebar so you can reopen them later. A copy of the data is kept with the project so it can be reopened, refreshed and shared.'}
                     </p>
                     <label className="label" htmlFor="project-name">Project name</label>
                     <div className="relative">

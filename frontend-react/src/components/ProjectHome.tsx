@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { isDone } from '../lib/projects';
+import { HistoryButton, LiveDataBar } from './ProjectExtras';
 
 type Lang = 'en' | 'fr';
 const tr = <T,>(lang: Lang, en: T, fr: T) => (lang === 'fr' ? fr : en);
@@ -157,21 +158,26 @@ export const ProjectHome: React.FC<{ onRunAll: () => void }> = ({ onRunAll }) =>
           <h1 className="truncate text-2xl font-semibold tracking-tight text-ink">{title}</h1>
           <p className="mt-1 text-sm text-ink-muted">{meta}</p>
         </div>
+        <div className="flex flex-wrap gap-2">
+          <HistoryButton />
         {allDone && (
           <div className="flex gap-2">
             <button onClick={() => setCurrentStep(6)} className="btn btn-secondary btn-sm"><FileText className="h-4 w-4" /> {tr(lang, 'Report', 'Rapport')}</button>
             <button onClick={() => setCurrentStep(5)} className="btn btn-secondary btn-sm"><Share2 className="h-4 w-4" /> {tr(lang, 'Share or export', 'Partager ou exporter')}</button>
           </div>
         )}
+        </div>
       </div>
+
+      <LiveDataBar />
 
       {restoredWithoutData && (
         <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span className="flex-1">
             {tr(lang,
-              'Saved projects keep your results, not your raw data. Re-import the file to run new AI steps.',
-              'Les projets enregistrés gardent vos résultats, pas vos données brutes. Réimportez le fichier pour relancer des étapes IA.')}
+              'The data for this project is not available on the server (it was saved before data storage was added). Re-import it to run new AI steps.',
+              'Les données de ce projet ne sont pas disponibles sur le serveur (enregistré avant le stockage des données). Réimportez-les pour relancer des étapes IA.')}
           </span>
           <button onClick={() => setCurrentStep(0)} className="btn btn-secondary btn-sm"><Upload className="h-3.5 w-3.5" /> {tr(lang, 'Re-import', 'Réimporter')}</button>
         </div>

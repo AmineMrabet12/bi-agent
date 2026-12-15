@@ -74,6 +74,22 @@ def _dictionary_block(data_dictionary: Optional[Dict[str, Any]]) -> str:
     return f"\n<data_dictionary>\n{_s(data_dictionary)}\n</data_dictionary>\n"
 
 
+def _metrics_block(metrics: Optional[List[Dict[str, Any]]]) -> str:
+    """Workspace metric definitions the AI must reuse exactly (one definition of 'Revenue' for everyone)."""
+    if not metrics:
+        return ""
+    defs = [{"name": m["name"], "description": m.get("description") or "", "column": m["column"], "agg": m["agg"],
+             "filters": m.get("filters") or [], "value_format": m.get("value_format") or "number",
+             "currency": m.get("currency") or ""} for m in metrics]
+    return ("\n<shared_metrics>\nThe team has agreed on these metric definitions. When a chart shows one of these "
+            "metrics, use exactly this column, aggregation, filters and format, and use its name as the label. "
+            "Skip any whose column is not in the dataset.\n" + _s(defs) + "\n</shared_metrics>")
+
+
+def _template_block(guidance: str) -> str:
+    return f"\n<industry_template>\n{guidance}\n</industry_template>" if guidance else ""
+
+
 def _chart_digest(chart: Dict[str, Any]) -> Dict[str, Any]:
     """Small numeric summary of a computed chart so insights are data-grounded."""
     d = chart.get("data") or {}
@@ -185,7 +201,8 @@ class BIAgent:
 
     # ------------------------------------------------------------------
     def design_dashboard(self, df: pd.DataFrame, data_dictionary=None, user_request: str = "",
-                         language: str = "en") -> List[Dict[str, Any]]:
+                         language: str = "en", metrics: Optional[List[Dict[str, Any]]] = None,
+                         template_guidance: str = "") -> List[Dict[str, Any]]:
         request = f"\n<user_request>\n{user_request.strip()}\n</user_request>\nThe dashboard must answer this request first." if user_request.strip() else ""
         prompt = (
             "Design an executive BI dashboard for this dataset: 4 KPI cards first (the headline numbers, with a date "
@@ -196,7 +213,7 @@ class BIAgent:
             "hypothesis for each. Give the most important trend chart span 2.\n\n"
             f"{SPEC_GUIDE}\n\n"
             f"<dataset_profile>\n{_s(profile(df))}\n</dataset_profile>"
-            f"{_dictionary_block(data_dictionary)}{request}"
+            f"{_dictionary_block(data_dictionary)}{_metrics_block(metrics)}{_template_block(template_guidance)}{request}"
         )
         out = self._ask(f"You are a world-class data-visualisation designer and BI consultant. {_lang_rule(language)}",
                         prompt, CHART_LIST_SCHEMA, "high")
@@ -252,6 +269,51 @@ class BIAgent:
         out = self._ask(f"You are a senior data-quality analyst designing clean, exec-ready visuals. {_lang_rule(language)}",
                         prompt, CHART_LIST_SCHEMA, "low")
         return out.get("charts", [])
+
+    # ------------------------------------------------------------------
+    # Ask your data: design one chart that answers a question, then explain the computed result.
+    def plan_answer(self, df: pd.DataFrame, question: str, history: List[Dict[str, str]], data_dictionary=None,
+                    language: str = "en", metrics: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+        schema = {
+            "type": "object",
+            "properties": {
+                "answerable": {"type": "boolean"},
+                "reason": {"type": "string"},
+                "chart": CHART_SPEC_SCHEMA,
+            },
+            "required": ["answerable", "reason", "chart"],
+            "additionalProperties": False,
+        }
+        convo = _s(history[-6:]) if history else "[]"
+        prompt = (
+            "A business user asks a question about their dataset. Design ONE chart spec whose computed result answers "
+            "it directly (a kpi for a single number, a ranked horizontal_bar for 'which/top', a line for 'trend/over "
+            "time', a table when several fields per row are needed; use filters for 'in 2024', 'for region X'; set "
+            "forecast when they ask about the future). If the dataset cannot answer it, set answerable false and "
+            "explain why in reason (still return a valid placeholder chart).\n\n"
+            f"{SPEC_GUIDE}\n\n<dataset_profile>\n{_s(profile(df))}\n</dataset_profile>"
+            f"{_dictionary_block(data_dictionary)}{_metrics_block(metrics)}\n"
+            f"<previous_turns>\n{convo}\n</previous_turns>\n<question>\n{question.strip()}\n</question>"
+        )
+        return self._ask(f"You are a precise BI analyst. {_lang_rule(language)}", prompt, schema, "low")
+
+    def explain_answer(self, question: str, chart: Dict[str, Any], language: str = "en") -> Dict[str, Any]:
+        schema = {
+            "type": "object",
+            "properties": {"answer": {"type": "string"}, "follow_ups": {"type": "array", "items": {"type": "string"}}},
+            "required": ["answer", "follow_ups"],
+            "additionalProperties": False,
+        }
+        digest = _chart_digest(chart)
+        if chart.get("data", {}).get("forecast"):
+            digest["forecast"] = chart["data"]["forecast"]
+        prompt = (
+            "Answer the user's question in 1-3 sentences using ONLY these computed results. Quote the exact numbers, "
+            "say which period or filter they cover, and mention any caveat (partial last period, forecast "
+            "uncertainty). Then suggest 3 short follow-up questions.\n"
+            f"<question>\n{question.strip()}\n</question>\n<computed_result>\n{_s(digest)}\n</computed_result>"
+        )
+        return self._ask(f"You are a concise BI analyst. {_lang_rule(language)}", prompt, schema, "low")
 
     # ------------------------------------------------------------------
     def generate_insights(self, df: pd.DataFrame, charts: List[Dict[str, Any]], language: str = "en") -> List[str]:

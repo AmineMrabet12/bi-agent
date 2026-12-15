@@ -8,6 +8,7 @@ import { loadStoredSession, setAuthSession, signOut } from './lib/auth';
 import { useStore } from './store/useStore';
 import { GuidedTour } from './components/GuidedTour';
 import { useTranslation } from 'react-i18next';
+import { handleUrlActions } from './lib/urlActions';
 
 function App() {
   const { setUser, setSession, language } = useStore();
@@ -22,6 +23,7 @@ function App() {
   useEffect(() => {
     // Restore the saved sign-in, then confirm it with the API (the account may be gone).
     const stored = loadStoredSession();
+    handleUrlActions(!!stored);
     if (!stored) {
       setSession(null);
       setUser(null);

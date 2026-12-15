@@ -300,18 +300,28 @@ function smoothPath(points: [number, number][]): string {
 const LineChart: React.FC<{ chart: ChartSpec; area?: boolean }> = ({ chart, area }) => {
   const [ref, { width, height }] = useSize<HTMLDivElement>();
   const [idx, setIdx] = useState<number | null>(null);
-  const labels: string[] = chart.data?.labels || [];
+  const histLabels: string[] = chart.data?.labels || [];
   const series: Series[] = chart.data?.series || [];
+  // Optional projection: dashed line from the last complete period plus a shaded 95% range.
+  const fc = chart.data?.forecast as
+    | { labels: string[]; from_index: number; series: { name: string; values: number[]; lower: number[]; upper: number[] }[] }
+    | undefined;
+  const labels: string[] = fc ? [...histLabels, ...fc.labels] : histLabels;
   const fmt = (v: any, c = false) => formatValue(v, chart.value_format, chart.currency, c);
   const legendH = series.length > 1 ? 24 : 0;
   const m = { top: 10, right: 12, bottom: 26, left: 44 };
   const W = Math.max(width - m.left - m.right, 10);
   const H = Math.max(height - legendH - m.top - m.bottom, 10);
-  const all = series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+  const all = [
+    ...series.flatMap((s) => s.values.filter((v): v is number => v !== null)),
+    ...(fc?.series.flatMap((s) => [...s.lower, ...s.upper]) || []),
+  ];
   const ticks = niceTicks(Math.min(0, ...all), Math.max(...all, 0));
   const yMin = ticks[0];
   const yMax = ticks[ticks.length - 1];
   const x = (i: number) => m.left + (labels.length <= 1 ? W / 2 : (i / (labels.length - 1)) * W);
+  // Forecast x positions: index 0 is the anchor (last complete period), then each projected period.
+  const fx = (k: number) => x(histLabels.length + k);
   const y = (v: number) => m.top + H - ((v - yMin) / (yMax - yMin || 1)) * H;
   const every = Math.max(1, Math.ceil((labels.length * 60) / W));
   const gid = useMemo(() => `g${Math.random().toString(36).slice(2, 8)}`, []);
@@ -355,6 +365,39 @@ const LineChart: React.FC<{ chart: ChartSpec; area?: boolean }> = ({ chart, area
                   {truncate(l, 12)}
                 </text>
               ) : null,
+            )}
+            {fc && fc.series.map((f, si) => {
+              const src = series.find((s) => s.name === f.name);
+              const anchorV = src?.values[fc.from_index] ?? f.values[0];
+              const anchor: [number, number] = [x(fc.from_index), y(anchorV ?? 0)];
+              const upper = f.upper.map((v, k) => [fx(k), y(v)] as [number, number]);
+              const lower = f.lower.map((v, k) => [fx(k), y(v)] as [number, number]).reverse();
+              const band = `M${anchor[0]},${anchor[1]} ${upper.map((p) => `L${p[0]},${p[1]}`).join(' ')} ${lower.map((p) => `L${p[0]},${p[1]}`).join(' ')} Z`;
+              const line = [anchor, ...f.values.map((v, k) => [fx(k), y(v)] as [number, number])];
+              const color = seriesColor(series.findIndex((s) => s.name === f.name) >= 0 ? series.findIndex((s) => s.name === f.name) : si);
+              return (
+                <g key={`fc-${f.name}`}>
+                  <motion.path d={band} fill={color} initial={{ opacity: 0 }} animate={{ opacity: 0.1 }} transition={{ delay: 1.1 }} />
+                  <motion.path
+                    d={`M${line.map((p) => `${p[0]},${p[1]}`).join(' L')}`}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={2}
+                    strokeDasharray="5 4"
+                    strokeLinecap="round"
+                    initial={{ opacity: 0 }}
+                    animate={{ opacity: 0.9 }}
+                    transition={{ delay: 1.1 }}
+                  >
+                    <title>Forecast with 95% range</title>
+                  </motion.path>
+                </g>
+              );
+            })}
+            {fc && (
+              <text x={fx(0)} y={m.top + 10} textAnchor="start" className="fill-zinc-400 text-[10.5px]">
+                Forecast
+              </text>
             )}
             {series.map((s, si) => {
               const all = s.values.map((v, i) => [x(i), y(v ?? 0)] as [number, number]);
@@ -420,9 +463,13 @@ const LineChart: React.FC<{ chart: ChartSpec; area?: boolean }> = ({ chart, area
             {idx !== null && (
               <g pointerEvents="none">
                 <line x1={x(idx)} x2={x(idx)} y1={m.top} y2={m.top + H} stroke="#a1a1aa" strokeDasharray="3 3" />
-                {series.map((s, si) => (
-                  <circle key={s.name} cx={x(idx)} cy={y(s.values[idx] ?? 0)} r={4.5} fill={seriesColor(si)} stroke="#fff" strokeWidth={2} />
-                ))}
+                {idx < histLabels.length
+                  ? series.map((s, si) => (
+                      <circle key={s.name} cx={x(idx)} cy={y(s.values[idx] ?? 0)} r={4.5} fill={seriesColor(si)} stroke="#fff" strokeWidth={2} />
+                    ))
+                  : fc?.series.map((f, si) => (
+                      <circle key={f.name} cx={x(idx)} cy={y(f.values[idx - histLabels.length] ?? 0)} r={4.5} fill="#fff" stroke={seriesColor(si)} strokeWidth={2} />
+                    ))}
               </g>
             )}
           </svg>
@@ -435,8 +482,17 @@ const LineChart: React.FC<{ chart: ChartSpec; area?: boolean }> = ({ chart, area
               : {
                   x: x(idx),
                   y: 0,
-                  title: chart.data?.partial_last && idx === labels.length - 1 ? `${labels[idx]} (partial)` : labels[idx],
-                  rows: series.map((s, si) => ({ color: seriesColor(si), label: s.name, value: fmt(s.values[idx]) })),
+                  title:
+                    idx >= histLabels.length
+                      ? `${labels[idx]} (forecast)`
+                      : chart.data?.partial_last && idx === histLabels.length - 1 ? `${labels[idx]} (partial)` : labels[idx],
+                  rows:
+                    idx >= histLabels.length && fc
+                      ? fc.series.map((f, si) => {
+                          const k = idx - histLabels.length;
+                          return { color: seriesColor(si), label: f.name, value: `${fmt(f.values[k])} (${fmt(f.lower[k], true)}–${fmt(f.upper[k], true)})` };
+                        })
+                      : series.map((s, si) => ({ color: seriesColor(si), label: s.name, value: fmt(s.values[idx]) })),
                 }
           }
         />

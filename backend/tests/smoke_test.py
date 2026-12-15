@@ -95,11 +95,50 @@ assert r.json()["chart"]["id"] == "l1"
 r = c.post("/api/generate-report", json={"charts": d["charts"]}, headers=A); assert r.status_code == 200, r.text
 r = c.post("/api/suggest-tcd", json={"session_id": sid}, headers=A); sug = r.json()["suggestions"]
 r = c.post("/api/generate-tcd", json={"session_id": sid, "configs": sug}, headers=A); assert r.status_code == 200 and "error" not in r.json()["tcds"][0], r.text
+def check_pbir(z):
+    """The Power BI project must use the PBIR report format and only reference fields that exist."""
+    names = z.namelist()
+    root = next(n.split("/")[0] for n in names if n.endswith(".Report/definition.pbir"))
+    pbir = json.loads(z.read(f"{root}/definition.pbir"))
+    assert pbir["version"] == "4.0" and pbir["datasetReference"]["byPath"]["path"].endswith(".SemanticModel"), pbir
+    assert f"{root}/report.json" not in names, "legacy report.json must not be written"
+    req = {"definition/version.json": ["$schema", "version"], "definition/report.json": ["$schema", "themeCollection"],
+           "definition/pages/pages.json": ["$schema"]}
+    for path, keys in req.items():
+        doc = json.loads(z.read(f"{root}/{path}"))
+        assert all(k in doc for k in keys), (path, doc)
+    pages = json.loads(z.read(f"{root}/definition/pages/pages.json"))
+    page_dir = f"{root}/definition/pages/{pages['activePageName']}"
+    page = json.loads(z.read(f"{page_dir}/page.json"))
+    assert page["name"] == pages["activePageName"] and len(page["name"]) <= 50
+    assert page["displayOption"] in ("FitToPage", "FitToWidth", "ActualSize") and page["width"] > 0 and page["height"] > 0
+    model = json.loads(z.read(next(n for n in names if n.endswith("model.bim"))))["model"]["tables"][0]
+    cols = {c["name"] for c in model["columns"]}
+    meas = {m["name"] for m in model["measures"]}
+    visuals = [n for n in names if n.startswith(page_dir + "/visuals/") and n.endswith("/visual.json")]
+    assert visuals
+    for vpath in visuals:
+        v = json.loads(z.read(vpath))
+        assert vpath.split("/")[-2] == v["name"] and {"$schema", "name", "position", "visual"} <= set(v)
+        assert {"x", "y", "width", "height"} <= set(v["position"])
+        qs = v["visual"]["query"]["queryState"]
+        if v["visual"]["visualType"] == "scatterChart":
+            assert set(qs) == {"Category", "X", "Y"}, qs.keys()
+        for role, bucket in qs.items():
+            for p in bucket["projections"]:
+                (kind, expr), = p["field"].items()
+                assert expr["Expression"]["SourceRef"]["Entity"] == model["name"]
+                assert expr["Property"] in (meas if kind == "Measure" else cols), (role, kind, expr["Property"])
+                assert p["queryRef"] == f"{model['name']}.{expr['Property']}"
+    print("pbir ok", len(visuals), "visuals")
+
 for kind in ("powerbi", "quicksight"):
     r = c.post(f"/api/export/{kind}", json={"session_id": sid, "title": "Sales Overview", "charts": d["charts"]}, headers=A)
     assert r.status_code == 200, r.text
     z = zipfile.ZipFile(io.BytesIO(r.content)); print(kind, z.namelist())
     z.extractall(OUT / kind)
+    if kind == "powerbi":
+        check_pbir(z)
 r = c.post("/api/embeds", json={"session_id": sid, "title": "Sales", "charts": d["charts"], "insights": d["insights"], "allowed_origins": ["https://client.example.com/path"]}, headers=A)
 assert r.status_code == 200, r.text; e = r.json(); print("embed", e["embed_id"], e["allowed_origins"])
 assert c.get(f"/api/embeds/{e['embed_id']}/public").status_code == 200

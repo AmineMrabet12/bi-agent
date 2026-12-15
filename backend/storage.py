@@ -76,6 +76,56 @@ class Session:
         return self.key(table_name) in self.cleaned
 
 
+def _write_dir(session: Session, d: Path) -> None:
+    """Write a session's frames (pickles) and metadata into directory d."""
+    d.mkdir(parents=True, exist_ok=True)
+    names: Dict[str, Dict[str, str]] = {"tables": {}, "cleaned": {}}
+    for bucket in ("tables", "cleaned"):
+        for name, df in getattr(session, bucket).items():
+            fk = _file_key(f"{bucket}:{name}")
+            df.to_pickle(d / f"{fk}.pkl")
+            names[bucket][name] = fk
+    keep = {f"{fk}.pkl" for b in names.values() for fk in b.values()}
+    for p in d.glob("*.pkl"):
+        if p.name not in keep:
+            p.unlink(missing_ok=True)
+    meta = {
+        "id": session.id,
+        "owner": session.owner,
+        "is_multi_table": session.is_multi_table,
+        "table_order": session.table_order,
+        "files": names,
+        "model_schema": session.model_schema,
+        "dashboards": session.dashboards,
+        "created_at": session.created_at,
+        "updated_at": session.updated_at,
+    }
+    tmp = d / "meta.json.tmp"
+    tmp.write_text(json.dumps(meta, default=str))
+    tmp.replace(d / "meta.json")
+
+
+def _read_dir(d: Path) -> Session:
+    meta = json.loads((d / "meta.json").read_text())
+    s = Session(
+        id=meta["id"],
+        owner=meta["owner"],
+        is_multi_table=meta.get("is_multi_table", False),
+        table_order=meta.get("table_order", []),
+        model_schema=meta.get("model_schema"),
+        dashboards=meta.get("dashboards", {}),
+        created_at=meta.get("created_at", time.time()),
+        updated_at=meta.get("updated_at", time.time()),
+    )
+    for bucket in ("tables", "cleaned"):
+        for name, fk in meta.get("files", {}).get(bucket, {}).items():
+            p = d / f"{fk}.pkl"
+            if p.exists():
+                # Files are written only by this server (never user supplied).
+                getattr(s, bucket)[name] = pd.read_pickle(p)
+    return s
+
+
 class SessionStore:
     def __init__(self) -> None:
         self._cache: Dict[str, Session] = {}
@@ -106,32 +156,7 @@ class SessionStore:
         with self._lock:
             session.updated_at = time.time()
             d = self._dir(session.id)
-            d.mkdir(parents=True, exist_ok=True)
-            names: Dict[str, Dict[str, str]] = {"tables": {}, "cleaned": {}}
-            for bucket in ("tables", "cleaned"):
-                for name, df in getattr(session, bucket).items():
-                    fk = _file_key(f"{bucket}:{name}")
-                    df.to_pickle(d / f"{fk}.pkl")
-                    names[bucket][name] = fk
-            # remove frames that were dropped
-            keep = {f"{fk}.pkl" for b in names.values() for fk in b.values()}
-            for p in d.glob("*.pkl"):
-                if p.name not in keep:
-                    p.unlink(missing_ok=True)
-            meta = {
-                "id": session.id,
-                "owner": session.owner,
-                "is_multi_table": session.is_multi_table,
-                "table_order": session.table_order,
-                "files": names,
-                "model_schema": session.model_schema,
-                "dashboards": session.dashboards,
-                "created_at": session.created_at,
-                "updated_at": session.updated_at,
-            }
-            tmp = d / "meta.json.tmp"
-            tmp.write_text(json.dumps(meta, default=str))
-            tmp.replace(d / "meta.json")
+            _write_dir(session, d)
             self._cache[session.id] = session
             self._mtimes[session.id] = (d / "meta.json").stat().st_mtime
 
@@ -144,23 +169,7 @@ class SessionStore:
         cached = self._cache.get(session_id)
         if cached and self._mtimes.get(session_id) == mtime:
             return cached
-        meta = json.loads(meta_path.read_text())
-        s = Session(
-            id=meta["id"],
-            owner=meta["owner"],
-            is_multi_table=meta.get("is_multi_table", False),
-            table_order=meta.get("table_order", []),
-            model_schema=meta.get("model_schema"),
-            dashboards=meta.get("dashboards", {}),
-            created_at=meta.get("created_at", time.time()),
-            updated_at=meta.get("updated_at", time.time()),
-        )
-        for bucket in ("tables", "cleaned"):
-            for name, fk in meta.get("files", {}).get(bucket, {}).items():
-                p = d / f"{fk}.pkl"
-                if p.exists():
-                    # Files are written only by this server (never user supplied).
-                    getattr(s, bucket)[name] = pd.read_pickle(p)
+        s = _read_dir(d)
         self._cache[session_id] = s
         self._mtimes[session_id] = mtime
         return s
@@ -199,6 +208,65 @@ sessions = SessionStore()
 
 
 # ---------------------------------------------------------------------------
+# Project snapshots: the data behind a saved project, kept so it can be reopened,
+# refreshed, shared, e-mailed and alerted on without re-importing the file.
+# ---------------------------------------------------------------------------
+_PROJECTS_DIR = settings.data_dir / "projects"
+_PROJECTS_DIR.mkdir(parents=True, exist_ok=True)
+
+
+def _project_dir(project_id: str) -> Path:
+    try:
+        uuid.UUID(project_id)
+    except (ValueError, TypeError, AttributeError):
+        raise HTTPException(status_code=404, detail="Project not found")
+    return _PROJECTS_DIR / project_id
+
+
+def save_project_snapshot(project_id: str, session: Session) -> None:
+    """Store `session`'s data as the project's snapshot (atomic directory swap)."""
+    final = _project_dir(project_id)
+    tmp = _PROJECTS_DIR / f".{project_id}.{uuid.uuid4().hex[:8]}"
+    snap = Session(id=session.id, owner=f"project:{project_id}", is_multi_table=session.is_multi_table,
+                   table_order=list(session.table_order), tables=dict(session.tables), cleaned=dict(session.cleaned),
+                   model_schema=session.model_schema, dashboards=dict(session.dashboards))
+    _write_dir(snap, tmp)
+    old = None
+    if final.exists():
+        old = _PROJECTS_DIR / f".old.{project_id}.{uuid.uuid4().hex[:8]}"
+        final.rename(old)
+    tmp.rename(final)
+    if old:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def load_project_snapshot(project_id: str) -> Optional[Session]:
+    d = _project_dir(project_id)
+    if not (d / "meta.json").exists():
+        return None
+    return _read_dir(d)
+
+
+def session_from_snapshot(project_id: str, owner: str) -> Optional[Session]:
+    """A fresh analysis session (new id, owned by the caller) loaded from the snapshot."""
+    snap = load_project_snapshot(project_id)
+    if snap is None:
+        return None
+    s = Session(id=str(uuid.uuid4()), owner=owner, is_multi_table=snap.is_multi_table,
+                table_order=snap.table_order, tables=snap.tables, cleaned=snap.cleaned,
+                model_schema=snap.model_schema, dashboards=snap.dashboards)
+    sessions.save(s)
+    return s
+
+
+def delete_project_snapshot(project_id: str) -> None:
+    try:
+        shutil.rmtree(_project_dir(project_id), ignore_errors=True)
+    except HTTPException:
+        pass
+
+
+# ---------------------------------------------------------------------------
 # Embeds + usage metering (PostgreSQL via db.py)
 # ---------------------------------------------------------------------------
 def _now() -> datetime:
@@ -210,7 +278,7 @@ def _today() -> str:
 
 
 def _iso(v: Any) -> str:
-    return v.isoformat() if isinstance(v, datetime) else str(v)
+    return db.iso(v) if isinstance(v, datetime) else str(v)
 
 
 def new_embed_id() -> str:
@@ -250,6 +318,8 @@ def get_embed(embed_id: str, count_view: bool = False) -> Optional[Dict[str, Any
         "created_at": _iso(row["created_at"]),
         "updated_at": _iso(row["updated_at"]),
         "views": row["views"],
+        "project_id": row["project_id"],
+        "filter_columns": row["filter_columns"] or [],
     }
 
 

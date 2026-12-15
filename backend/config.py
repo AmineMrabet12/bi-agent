@@ -69,6 +69,34 @@ class Settings:
     # Largest saved project snapshot accepted (dashboards and results, not raw data).
     max_project_mb: int = _int("MAX_PROJECT_MB", 20)
 
+    # --- E-mail (reports, alerts, invitations) -----------------------------
+    # Without SMTP_HOST, e-mails are kept in the outbox table and logged, not sent.
+    smtp_host: str = os.getenv("SMTP_HOST", "")
+    smtp_port: int = _int("SMTP_PORT", 587)
+    smtp_user: str = os.getenv("SMTP_USER", "")
+    smtp_password: str = os.getenv("SMTP_PASSWORD", "")
+    smtp_from: str = os.getenv("SMTP_FROM", "")
+    smtp_starttls: bool = _bool("SMTP_STARTTLS", True)
+
+    # --- Billing (Stripe). Without STRIPE_SECRET_KEY, plans are changed by an admin. ---
+    stripe_secret_key: str = os.getenv("STRIPE_SECRET_KEY", "")
+    stripe_webhook_secret: str = os.getenv("STRIPE_WEBHOOK_SECRET", "")
+    stripe_price_pro: str = os.getenv("STRIPE_PRICE_PRO", "")
+    stripe_price_agency: str = os.getenv("STRIPE_PRICE_AGENCY", "")
+    price_label_pro: str = os.getenv("PRICE_LABEL_PRO", "€29 / month")
+    price_label_agency: str = os.getenv("PRICE_LABEL_AGENCY", "€99 / month")
+
+    # --- Sign-in with Google / Microsoft (enabled when the client id is set) ---
+    google_client_id: str = os.getenv("GOOGLE_CLIENT_ID", "")
+    google_client_secret: str = os.getenv("GOOGLE_CLIENT_SECRET", "")
+    microsoft_client_id: str = os.getenv("MICROSOFT_CLIENT_ID", "")
+    microsoft_client_secret: str = os.getenv("MICROSOFT_CLIENT_SECRET", "")
+    microsoft_tenant: str = os.getenv("MICROSOFT_TENANT", "common")
+
+    # --- Background jobs (data refresh, scheduled reports, alerts, e-mail) ---
+    scheduler_enabled: bool = _bool("SCHEDULER_ENABLED", True)
+    scheduler_interval_seconds: int = _int("SCHEDULER_INTERVAL_SECONDS", 60)
+
     # --- Limits ------------------------------------------------------------
     max_upload_mb: int = _int("MAX_UPLOAD_MB", 50)
     max_rows: int = _int("MAX_ROWS", 1_000_000)

@@ -28,12 +28,22 @@ interface TourStep {
 
 const STEPS: TourStep[] = [
   {
+    targets: ['[data-tour="workspace"]'],
+    side: 'right',
+    optional: true,
+    title: { en: 'Workspaces and teams', fr: 'Espaces et équipes' },
+    body: {
+      en: 'Switch between your personal space and team or client workspaces. Each has its own projects, data sources, members and plan; invite colleagues from Settings.',
+      fr: 'Passez de votre espace personnel aux espaces d’équipe ou client. Chacun a ses projets, sources, membres et forfait ; invitez vos collègues depuis les Paramètres.',
+    },
+  },
+  {
     targets: ['[data-tour="projects"]', '[data-tour="new-project"]'],
     side: 'right',
     title: { en: 'Your projects', fr: 'Vos projets' },
     body: {
-      en: 'Start a new project here. Every project you save appears in this list with its progress, so you can switch between clients in one click.',
-      fr: 'Créez un nouveau projet ici. Chaque projet enregistré apparaît dans cette liste avec sa progression : passez d’un client à l’autre en un clic.',
+      en: 'Start a new project here: upload a file, use a connected live source, or begin from an industry template. Saved projects appear in this list with their progress.',
+      fr: 'Créez un projet ici : importez un fichier, utilisez une source connectée ou partez d’un modèle sectoriel. Les projets enregistrés apparaissent dans cette liste avec leur progression.',
     },
   },
   {
@@ -68,8 +78,8 @@ const STEPS: TourStep[] = [
     side: 'right',
     title: { en: 'An AI-designed dashboard', fr: 'Un tableau de bord conçu par l’IA' },
     body: {
-      en: 'Claude picks the KPIs and charts; every number is computed from your real data. Ask for changes on any chart, export to Power BI or QuickSight, or embed it on a client website with an embed ID.',
-      fr: "Claude choisit les KPI et les graphiques ; chaque chiffre est calculé sur vos données. Modifiez un graphique en langage naturel, exportez vers Power BI ou QuickSight, ou intégrez-le sur un site client avec un identifiant.",
+      en: 'Claude picks the KPIs and charts; every number is computed from your real data. Ask questions in plain language, add forecasts, try what-if scenarios, export to PowerPoint, Power BI or QuickSight, and share it with clients by link, e-mail report or website embed.',
+      fr: "Claude choisit les KPI et les graphiques ; chaque chiffre est calculé sur vos données. Posez vos questions, ajoutez des prévisions, simulez des scénarios, exportez vers PowerPoint, Power BI ou QuickSight, et partagez-le par lien, rapport e-mail ou intégration web.",
     },
   },
   {
@@ -96,17 +106,17 @@ const STEPS: TourStep[] = [
     side: 'bottom',
     title: { en: 'Save your project', fr: 'Enregistrez votre projet' },
     body: {
-      en: 'Save your work to find it in the sidebar later. Results are kept; for your security, raw data files are not stored.',
-      fr: 'Enregistrez votre travail pour le retrouver dans la barre latérale. Les résultats sont conservés ; par sécurité, les fichiers bruts ne sont pas stockés.',
+      en: 'Save your work to find it in the sidebar later. The project keeps its data, so you can reopen it, refresh it and share it. Each save is kept in the version history.',
+      fr: 'Enregistrez votre travail pour le retrouver dans la barre latérale. Le projet garde ses données : rouvrez-le, actualisez-le et partagez-le. Chaque enregistrement est conservé dans l’historique.',
     },
   },
   {
     targets: ['[data-tour="account"]', '[data-tour="user-menu"]'],
     side: 'bottom',
-    title: { en: 'Language and help', fr: 'Langue et aide' },
+    title: { en: 'Settings, language and help', fr: 'Paramètres, langue et aide' },
     body: {
-      en: 'The account menu switches between English and French, and restarts this tour whenever you need it.',
-      fr: 'Le menu du compte permet de passer de l’anglais au français et de relancer cette visite à tout moment.',
+      en: 'The account menu opens Settings (members, plan, data sources, metrics, branding, activity log), switches between English and French, and restarts this tour.',
+      fr: 'Le menu du compte ouvre les Paramètres (membres, forfait, sources, métriques, marque, journal), change la langue et relance cette visite.',
     },
   },
 ];

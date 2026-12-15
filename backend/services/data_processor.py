@@ -158,7 +158,9 @@ class DataProcessor:
             else:
                 raise ValueError(f"Could not decode CSV file: {last_error}")
         elif file_type in ("xlsx", "xls"):
-            df = pd.read_excel(io.BytesIO(data))
+            # Formula cells without a stored result would read as empty: compute them first.
+            from services.xlsx_formulas import fill_missing_formula_values
+            df = pd.read_excel(io.BytesIO(fill_missing_formula_values(data) or data))
         else:
             raise ValueError(f"Unsupported file type: {file_type}")
         if len(df) > settings.max_rows:

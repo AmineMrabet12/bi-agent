@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getProject, listProjects } from '../services/api';
+import { openProjectData } from '../services/platform';
+import { applySnapshot } from './importer';
 import { useStore, PipelineStep } from '../store/useStore';
 
 export interface ProjectSummary {
@@ -7,6 +9,8 @@ export interface ProjectSummary {
   name: string;
   updated_at: string;
   steps: PipelineStep[] | null;
+  has_snapshot?: boolean;
+  data_source_id?: string | null;
 }
 
 const PALETTE = ['#4f46e5', '#059669', '#d97706', '#0284c7', '#db2777', '#7c3aed', '#0d9488', '#dc2626'];
@@ -58,6 +62,7 @@ export const stepLabel = (id: string, lang: string) => (STEP_LABELS[id] || [id, 
 export function useProjects() {
   const user = useStore((s) => s.user);
   const version = useStore((s) => s.projectsVersion);
+  const workspaceId = useStore((s) => s.workspaceId);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -79,7 +84,7 @@ export function useProjects() {
     return () => {
       cancelled = true;
     };
-  }, [user, version]);
+  }, [user, version, workspaceId]);
 
   return { projects, loading };
 }
@@ -87,7 +92,19 @@ export function useProjects() {
 /** Load a saved project's full state and make it the current workspace. */
 export async function openProject(id: string, name: string) {
   const data = await getProject(id);
-  useStore.getState().restoreState(data.state, id, data.name || name);
+  useStore.getState().restoreState(
+    { ...data.state, dataSourceId: data.data_source_id || data.state?.dataSourceId || null },
+    id,
+    data.name || name,
+  );
+  // Saved projects keep a copy of their data on the server: reload it so every step works again.
+  if (data.has_snapshot) {
+    try {
+      applySnapshot(await openProjectData(id));
+    } catch {
+      /* the project still opens with its saved results */
+    }
+  }
 }
 
 export const relativeTime = (iso: string, lang: string) => {

@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Crown, Globe, LogIn, LogOut, Map, Save, Trash2, User as UserIcon } from 'lucide-react';
+import { Crown, Globe, LogIn, LogOut, Map, Save, Trash2, User as UserIcon, Settings } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import toast from 'react-hot-toast';
 import { useStore } from '../store/useStore';
+import { canEdit, useCurrentWorkspace } from '../lib/workspace';
 import { signOut } from '../lib/auth';
 import { SaveProjectModal } from './SaveProjectModal';
 import { AuthModal } from './AuthModal';
@@ -58,6 +59,7 @@ export const UserMenu: React.FC = () => {
 
   const gated = (action: () => void) => (user ? action() : setAuthPrompt(true));
   const initials = (user?.email || '?').slice(0, 2).toUpperCase();
+  const viewer = !canEdit(useCurrentWorkspace());
 
   const doReset = () => {
     setConfirm(null);
@@ -73,7 +75,7 @@ export const UserMenu: React.FC = () => {
 
   return (
     <div data-tour="user-menu" className="relative flex items-center gap-2" ref={ref}>
-      <button data-tour="save-project" onClick={() => gated(() => setIsSaveModalOpen(true))} className="btn btn-primary btn-sm" title={t('saveProject')}>
+      <button data-tour="save-project" onClick={() => gated(() => setIsSaveModalOpen(true))} className="btn btn-primary btn-sm" title={viewer ? 'Viewers cannot save projects' : t('saveProject')} disabled={viewer}>
         <Save className="h-4 w-4" />
         <span className="hidden sm:inline">{t('saveProject')}</span>
       </button>
@@ -100,7 +102,12 @@ export const UserMenu: React.FC = () => {
           <Item icon={Globe} onClick={() => setLanguage(language === 'en' ? 'fr' : 'en')}>
             {t('language')}: {language === 'en' ? 'English' : 'Français'}
           </Item>
-          <Item icon={Crown} onClick={() => { setOpen(false); setPlans(true); }}>{t('upgradePlan')}</Item>
+          {user && (
+            <Item icon={Settings} onClick={() => { setOpen(false); useStore.getState().openSettings('workspace'); }}>
+              {language === 'fr' ? 'Paramètres' : 'Settings'}
+            </Item>
+          )}
+          <Item icon={Crown} onClick={() => { setOpen(false); if (user) useStore.getState().openSettings('billing'); else setPlans(true); }}>{t('upgradePlan')}</Item>
           <Item
             icon={Map}
             onClick={() => {

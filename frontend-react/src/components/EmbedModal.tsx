@@ -3,6 +3,9 @@ import { Check, Copy, ExternalLink, Globe, Loader2, Trash2 } from 'lucide-react'
 import toast from 'react-hot-toast';
 import { Modal } from './Modal';
 import { EmbedInfo, errorMessage, listEmbeds, publishEmbed, revokeEmbed } from '../services/api';
+import { rotateEmbedSecret } from '../services/platform';
+import { useStore } from '../store/useStore';
+import { useCurrentWorkspace } from '../lib/workspace';
 
 interface Props {
   isOpen: boolean;
@@ -14,6 +17,7 @@ interface Props {
   insights: string[];
   embedId?: string;
   onPublished: (embedId: string) => void;
+  projectId?: string | null;
 }
 
 const CopyField: React.FC<{ label: string; value: string; multiline?: boolean }> = ({ label, value, multiline }) => {
@@ -57,7 +61,13 @@ export const EmbedModal: React.FC<Props> = ({
   insights,
   embedId,
   onPublished,
+  projectId,
 }) => {
+  const ws = useCurrentWorkspace();
+  const columns: string[] = useStore((st) => st.dataSummary?.columns || []);
+  const agency = ws?.plan === 'agency';
+  const [filterCols, setFilterCols] = useState<string[]>([]);
+  const [secret, setSecret] = useState<string | null>(null);
   const [title, setTitle] = useState(defaultTitle);
   const [origins, setOrigins] = useState('');
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
@@ -69,6 +79,7 @@ export const EmbedModal: React.FC<Props> = ({
   useEffect(() => {
     if (!isOpen) return;
     setTitle(defaultTitle);
+    setSecret(null);
     listEmbeds()
       .then((list) => {
         setEmbeds(list);
@@ -77,6 +88,7 @@ export const EmbedModal: React.FC<Props> = ({
           setResult(existing);
           setOrigins((existing.allowed_origins || []).join('\n'));
           setTheme(existing.theme || 'light');
+          setFilterCols((existing as any).filter_columns || []);
           if (existing.title) setTitle(existing.title);
         } else {
           setResult(null);
@@ -102,8 +114,11 @@ export const EmbedModal: React.FC<Props> = ({
         allowed_origins: allowed,
         theme,
         show_insights: showInsights,
+        project_id: projectId || undefined,
+        filter_columns: filterCols,
       });
       setResult(res);
+      if (res.filter_secret) setSecret(res.filter_secret);
       onPublished(res.embed_id);
       toast.success(result ? 'Embedded dashboard updated' : 'Dashboard published');
       listEmbeds().then(setEmbeds).catch(() => undefined);
@@ -178,6 +193,36 @@ export const EmbedModal: React.FC<Props> = ({
               Show AI insights
             </label>
           </div>
+          <div className="rounded-xl border border-zinc-200 p-3.5">
+            <div className="flex items-center justify-between">
+              <span className="label mb-0">Filter per viewer</span>
+              {!agency && <span className="badge">Agency plan</span>}
+            </div>
+            <p className="mt-1 text-xs text-ink-muted">
+              Each client sees only their rows. Your portal signs a short-lived token naming the values (for example
+              their region) and adds it to the iframe URL.
+            </p>
+            {agency && projectId ? (
+              <div className="mt-2 flex max-h-28 flex-wrap gap-1.5 overflow-y-auto">
+                {columns.map((c) => {
+                  const on = filterCols.includes(c);
+                  return (
+                    <button
+                      key={c}
+                      onClick={() => setFilterCols((l) => (on ? l.filter((x) => x !== c) : [...l, c].slice(0, 5)))}
+                      className={`rounded-full border px-2.5 py-0.5 text-xs ${on ? 'border-accent-300 bg-accent-50 text-accent-800' : 'border-zinc-200 text-ink-soft hover:bg-zinc-50'}`}
+                    >
+                      {c}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-ink-faint">
+                {agency ? 'Save the project first: filtered embeds compute from its stored data.' : 'Upgrade to Agency to use per-viewer filters.'}
+              </p>
+            )}
+          </div>
           <button className="btn btn-accent w-full" onClick={publish} disabled={busy || !charts.length}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Globe className="h-4 w-4" />}
             {result ? 'Update published dashboard' : 'Publish & get embed ID'}
@@ -197,6 +242,32 @@ export const EmbedModal: React.FC<Props> = ({
                   Open
                 </a>
               </div>
+              {secret && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <p className="text-xs font-medium text-amber-900">Signing secret: copy it now, it is shown only once. Keep it on your server.</p>
+                  <div className="mt-2"><CopyField label="Secret" value={secret} /></div>
+                </div>
+              )}
+              {!!(result as any).filter_columns?.length && (
+                <>
+                  <CopyField
+                    label="Sign a viewer token (Node.js, on your server)"
+                    multiline
+                    value={`import jwt from 'jsonwebtoken';\n\nconst t = jwt.sign(\n  { filters: { ${((result as any).filter_columns as string[]).map((c) => `${JSON.stringify(c)}: ['value']`).join(', ')} } },\n  process.env.EMBED_SECRET,\n  { algorithm: 'HS256', expiresIn: '1h' },\n);\nconst src = '${result.url}?t=' + t;`}
+                  />
+                  {!secret && (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      onClick={async () => {
+                        if (!window.confirm('Create a new secret? Tokens signed with the old one stop working.')) return;
+                        try { setSecret(await rotateEmbedSecret(result.embed_id)); } catch (err) { toast.error(await errorMessage(err, 'Could not rotate')); }
+                      }}
+                    >
+                      New signing secret
+                    </button>
+                  )}
+                </>
+              )}
               <CopyField label="Script snippet (auto-resizing)" value={result.script} multiline />
               <CopyField label="iframe" value={result.iframe} multiline />
               <CopyField label="Public link" value={result.url} />

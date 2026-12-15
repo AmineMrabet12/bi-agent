@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Loader2, Mail, Lock, Phone, Globe, ShieldCheck, Check, ChevronRight } from 'lucide-react';
 import { errorMessage, signIn, signUp } from '../services/api';
 import { setAuthSession } from '../lib/auth';
+import { oauthProviders } from '../services/platform';
 import toast from 'react-hot-toast';
 
 interface AuthModalProps {
@@ -34,6 +35,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
     const [language, setLanguage] = useState('en');
 
     const [loading, setLoading] = useState(false);
+    // Google / Microsoft sign-in, shown only when configured on the server.
+    const [providers, setProviders] = useState<{ id: string; label: string }[]>([]);
+    useEffect(() => {
+        if (isOpen) oauthProviders().then(setProviders).catch(() => setProviders([]));
+    }, [isOpen]);
 
     // Password strength state
     const [pwdStrength, setPwdStrength] = useState({
@@ -117,6 +123,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose }) => {
                             <X className="w-5 h-5" />
                         </button>
                     </div>
+
+                    {providers.length > 0 && (
+                        <div className="mb-6 space-y-2">
+                            {providers.map((p) => (
+                                <a
+                                    key={p.id}
+                                    href={`${import.meta.env.VITE_API_URL || ''}/api/auth/oauth/${encodeURIComponent(p.id)}/start`}
+                                    className="btn btn-secondary w-full justify-center"
+                                >
+                                    Continue with {p.label}
+                                </a>
+                            ))}
+                            <div className="flex items-center gap-3 pt-2 text-xs text-gray-400">
+                                <span className="h-px flex-1 bg-gray-200" /> or with e-mail <span className="h-px flex-1 bg-gray-200" />
+                            </div>
+                        </div>
+                    )}
 
                     <form onSubmit={handleSubmit} className="space-y-5">
                         {/* Email Input */}

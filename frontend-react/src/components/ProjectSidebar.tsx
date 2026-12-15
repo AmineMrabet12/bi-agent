@@ -5,6 +5,8 @@ import { useStore } from '../store/useStore';
 import { BrandMark } from './BrandMark';
 import { Modal } from './Modal';
 import { openProject, projectColor, projectProgress, useProjects } from '../lib/projects';
+import { WorkspaceSwitcher } from './WorkspaceSwitcher';
+import { canEdit, useCurrentWorkspace } from '../lib/workspace';
 
 const COPY = {
   en: {
@@ -64,6 +66,7 @@ export const ProjectSidebar: React.FC<{ onNavigate?: () => void; className?: str
   } = useStore();
   const c = COPY[language === 'fr' ? 'fr' : 'en'];
   const { projects, loading } = useProjects();
+  const editable = canEdit(useCurrentWorkspace());
   const [query, setQuery] = useState('');
   const [pending, setPending] = useState<(() => void) | null>(null);
 
@@ -118,7 +121,8 @@ export const ProjectSidebar: React.FC<{ onNavigate?: () => void; className?: str
       </div>
 
       <div className="space-y-2 px-3 pt-2">
-        <button data-tour="new-project" onClick={startNew} className="btn btn-primary w-full justify-center">
+        {user && <WorkspaceSwitcher guard={guard} onNavigate={onNavigate} />}
+        <button data-tour="new-project" onClick={startNew} disabled={!editable} title={editable ? undefined : 'Viewers cannot create projects'} className="btn btn-primary w-full justify-center">
           <Plus className="h-4 w-4" /> {c.newProject}
         </button>
         {user && (

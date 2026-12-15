@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, FileText, Loader2, MoreHorizontal, Pencil, Plus, RefreshCw, Share2, Sparkles, Trash2, AlertTriangle,
+  ArrowLeft, Bell, FileText, Loader2, MessageSquare, MoreHorizontal, Pencil, Plus, RefreshCw, Share2, Sparkles, Trash2,
+  AlertTriangle, TrendingUp, X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { ChartActionModal } from './ChartActionModal';
@@ -9,10 +10,15 @@ import { EmbedModal } from './EmbedModal';
 import { ChartCard, isLegacyChart } from './charts/Charts';
 import { setChartLocale } from './charts/format';
 import { addDashboardCharts, errorMessage, generateDashboard } from '../services/api';
+import { computeScenario } from '../services/platform';
 import { useStore } from '../store/useStore';
+import { AlertsPanel, AskPanel, CommentsPanel, ScenarioControl, SharePanel } from './DashboardTools';
+import { canEdit, useCurrentWorkspace } from '../lib/workspace';
 
 /* Per-chart overflow menu ------------------------------------------------- */
-const ChartMenu: React.FC<{ onModify: () => void; onDelete: () => void }> = ({ onModify, onDelete }) => {
+const ChartMenu: React.FC<{
+  onModify: () => void; onDelete: () => void; onForecast?: () => void; hasForecast?: boolean;
+}> = ({ onModify, onDelete, onForecast, hasForecast }) => {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -38,6 +44,14 @@ const ChartMenu: React.FC<{ onModify: () => void; onDelete: () => void }> = ({ o
           >
             <Pencil className="h-3.5 w-3.5" /> Edit with AI
           </button>
+          {onForecast && (
+            <button
+              onClick={() => { setOpen(false); onForecast(); }}
+              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-ink-soft hover:bg-zinc-50"
+            >
+              <TrendingUp className="h-3.5 w-3.5" /> {hasForecast ? 'Remove forecast' : 'Add forecast'}
+            </button>
+          )}
           <button
             onClick={() => { setOpen(false); onDelete(); }}
             className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm text-red-600 hover:bg-red-50"
@@ -74,6 +88,12 @@ export const DashboardView: React.FC = () => {
   const [composer, setComposer] = useState(false);
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const [embedOpen, setEmbedOpen] = useState(false);
+  const [panel, setPanel] = useState<'ask' | 'share' | 'comments' | 'alerts' | null>(null);
+  const [scenario, setScenario] = useState<{ column: string; change_pct: number } | null>(null);
+  const [scenarioCharts, setScenarioCharts] = useState<any[] | null>(null);
+  const [scenarioBusy, setScenarioBusy] = useState(false);
+  const { currentProjectId, dataSummary } = useStore();
+  const editable = canEdit(useCurrentWorkspace());
 
   useEffect(() => setChartLocale(language), [language]);
 
@@ -88,13 +108,49 @@ export const DashboardView: React.FC = () => {
     return dashboards['default'] || Object.values(dashboards)[0] || legacyDashboard || null;
   }, [isMultiTable, selectedTable, dashboards, legacyDashboard]);
 
-  const charts: any[] = current?.charts || [];
+  const savedCharts: any[] = current?.charts || [];
+  // A what-if scenario shows recomputed copies; the saved dashboard is never changed.
+  const charts: any[] = scenarioCharts || savedCharts;
   const kpis = charts.map((c, i) => ({ c, i })).filter(({ c }) => c.type === 'kpi');
   const visuals = charts.map((c, i) => ({ c, i })).filter(({ c }) => c.type !== 'kpi');
   const legacy = charts.some(isLegacyChart);
   const title = current?.title || (isMultiTable && selectedTable ? selectedTable : 'Overview');
 
   const save = (next: any) => setDashboard(next, targetTable);
+  const numericColumns: string[] = Object.keys(dataSummary?.numeric_summary || {});
+
+  const applyScenario = async (next: { column: string; change_pct: number } | null) => {
+    setScenario(next);
+    if (!next) return setScenarioCharts(null);
+    if (!sessionId) return toast.error('Reload the data to run a what-if.');
+    setScenarioBusy(true);
+    try {
+      const res = await computeScenario(sessionId, savedCharts, next, targetTable);
+      setScenarioCharts(res.charts);
+    } catch (err) {
+      setScenario(null);
+      toast.error(await errorMessage(err, 'Could not compute the scenario'));
+    } finally {
+      setScenarioBusy(false);
+    }
+  };
+
+  const toggleForecast = async (index: number) => {
+    const chart = savedCharts[index];
+    if (!sessionId) return toast.error('Reload the data to add a forecast.');
+    const has = !!chart.forecast;
+    const spec = { ...chart, forecast: has ? 0 : 6, type: chart.type === 'bar' ? 'line' : chart.type };
+    try {
+      const res = await computeScenario(sessionId, [spec], null, targetTable);
+      const next = res.charts[0];
+      if (!next) throw new Error(res.warnings?.[0] || 'Could not compute');
+      if (!has && !next.data?.forecast) toast('Not enough history for a forecast (needs 6 complete periods).');
+      save({ ...current, charts: savedCharts.map((c, i) => (i === index ? next : c)) });
+    } catch (err) {
+      toast.error(await errorMessage(err, 'Could not add the forecast'));
+    }
+  };
+  const canForecast = (c: any) => ['line', 'area', 'bar'].includes(c.type) && !!c.data?.temporal;
 
   const handleGenerate = async () => {
     if (isMultiTable && !targetTable) {
@@ -104,7 +160,7 @@ export const DashboardView: React.FC = () => {
     setLoading(true);
     setComposer(false);
     try {
-      const res = await generateDashboard(sessionId!, targetTable, dataDictionary, prompt);
+      const res = await generateDashboard(sessionId!, targetTable, dataDictionary, prompt, useStore.getState().templateId);
       save({ ...res, title: current?.title, embed_id: current?.embed_id });
       setPrompt('');
       updateStepStatus('dashboard', 'completed');
@@ -124,7 +180,7 @@ export const DashboardView: React.FC = () => {
     try {
       const res = await addDashboardCharts(sessionId, charts.map((c) => c.title || ''), targetTable, dataDictionary);
       if (res.charts?.length) {
-        save({ ...current, charts: [...charts, ...res.charts] });
+        save({ ...current, charts: [...savedCharts, ...res.charts] });
         toast.success(`Added ${res.charts.length} chart${res.charts.length > 1 ? 's' : ''}`);
       } else {
         toast('No new charts to add.');
@@ -137,13 +193,13 @@ export const DashboardView: React.FC = () => {
   };
 
   const removeChart = (index: number) => {
-    save({ ...current, charts: charts.filter((_, i) => i !== index) });
+    save({ ...current, charts: savedCharts.filter((_, i) => i !== index) });
     toast.success('Chart removed');
   };
 
   const replaceChart = (chart: any) => {
     if (activeIndex === null) return;
-    save({ ...current, charts: charts.map((c, i) => (i === activeIndex ? chart : c)) });
+    save({ ...current, charts: savedCharts.map((c, i) => (i === activeIndex ? chart : c)) });
     setActiveIndex(null);
   };
 
@@ -214,18 +270,41 @@ export const DashboardView: React.FC = () => {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {tableSelect}
-            <button className="btn btn-secondary" onClick={() => setComposer(true)} disabled={loading}>
-              <RefreshCw className="h-4 w-4" /> Regenerate
+            <button className="btn btn-accent" onClick={() => setPanel('ask')} disabled={!charts.length} data-tour="ask-data">
+              <Sparkles className="h-4 w-4" /> {language === 'fr' ? 'Demander' : 'Ask'}
             </button>
-            <ExportMenu sessionId={sessionId} tableName={targetTable} title={title} charts={charts} />
-            <button className="btn btn-secondary" onClick={() => setEmbedOpen(true)} disabled={!charts.length || legacy}>
+            <ScenarioControl columns={numericColumns} active={scenario} busy={scenarioBusy} onApply={applyScenario} />
+            {editable && (
+              <button className="btn btn-secondary" onClick={() => setComposer(true)} disabled={loading}>
+                <RefreshCw className="h-4 w-4" /> Regenerate
+              </button>
+            )}
+            <ExportMenu sessionId={sessionId} tableName={targetTable} title={title} charts={charts} insights={current?.insights || []} />
+            <button className="btn btn-secondary" onClick={() => setPanel('share')} disabled={!charts.length || legacy}>
               <Share2 className="h-4 w-4" /> Share
+            </button>
+            <button className="btn-icon h-9 w-9 border border-zinc-200 bg-white" onClick={() => setPanel('comments')} aria-label="Comments" title="Comments">
+              <MessageSquare className="h-4 w-4" />
+            </button>
+            <button className="btn-icon h-9 w-9 border border-zinc-200 bg-white" onClick={() => setPanel('alerts')} aria-label="Alerts" title="Alerts">
+              <Bell className="h-4 w-4" />
             </button>
             <button className="btn btn-primary" onClick={() => setCurrentStep(6)} disabled={!charts.length}>
               <FileText className="h-4 w-4" /> Report
             </button>
           </div>
         </div>
+
+        {scenario && (
+          <div className="mb-6 flex items-center gap-3 rounded-xl border border-accent-200 bg-accent-50 px-4 py-3 text-sm text-accent-900">
+            <TrendingUp className="h-4 w-4 shrink-0" />
+            <span className="flex-1">
+              {language === 'fr' ? 'Simulation' : 'What-if'}: <b>{scenario.column}</b> {scenario.change_pct > 0 ? '+' : ''}{scenario.change_pct}%.{' '}
+              {language === 'fr' ? 'Les graphiques montrent le scénario ; le tableau enregistré ne change pas.' : 'Charts show the scenario; the saved dashboard is unchanged.'}
+            </span>
+            <button className="btn btn-secondary btn-sm" onClick={() => applyScenario(null)}><X className="h-3.5 w-3.5" /> {language === 'fr' ? 'Quitter' : 'Exit'}</button>
+          </div>
+        )}
 
         {legacy && !loading && (
           <div className="mb-6 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -242,7 +321,7 @@ export const DashboardView: React.FC = () => {
             {kpis.length > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {kpis.map(({ c, i }, k) => (
-                  <KpiSlot key={c.id || i} chart={c} index={k} onModify={() => setActiveIndex(i)} onDelete={() => removeChart(i)} />
+                  <KpiSlot key={c.id || i} chart={c} index={k} editable={editable && !scenario} onModify={() => setActiveIndex(i)} onDelete={() => removeChart(i)} />
                 ))}
               </div>
             )}
@@ -255,7 +334,14 @@ export const DashboardView: React.FC = () => {
                       chart={c}
                       index={k}
                       height={c.type === 'table' ? 320 : 280}
-                      actions={<ChartMenu onModify={() => setActiveIndex(i)} onDelete={() => removeChart(i)} />}
+                      actions={editable && !scenario ? (
+                        <ChartMenu
+                          onModify={() => setActiveIndex(i)}
+                          onDelete={() => removeChart(i)}
+                          onForecast={canForecast(c) ? () => toggleForecast(i) : undefined}
+                          hasForecast={!!c.forecast}
+                        />
+                      ) : undefined}
                     />
                   </div>
                 ))}
@@ -282,7 +368,7 @@ export const DashboardView: React.FC = () => {
             )}
 
             <div className="flex justify-center pt-2">
-              <button className="btn btn-secondary" onClick={handleAddMore} disabled={loadingMore || legacy}>
+              <button className="btn btn-secondary" onClick={handleAddMore} disabled={loadingMore || legacy || !editable || !!scenario}>
                 {loadingMore ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 {loadingMore ? 'Designing more charts…' : 'Suggest more charts'}
               </button>
@@ -303,7 +389,19 @@ export const DashboardView: React.FC = () => {
         />
       )}
 
+      <AskPanel
+        open={panel === 'ask'}
+        onClose={() => setPanel(null)}
+        sessionId={sessionId}
+        tableName={targetTable}
+        onAddChart={(chart) => save({ ...current, charts: [...savedCharts, chart] })}
+      />
+      <SharePanel open={panel === 'share'} onClose={() => setPanel(null)} projectId={currentProjectId} onEmbed={() => setEmbedOpen(true)} />
+      <CommentsPanel open={panel === 'comments'} onClose={() => setPanel(null)} projectId={currentProjectId} charts={savedCharts} />
+      <AlertsPanel open={panel === 'alerts'} onClose={() => setPanel(null)} projectId={currentProjectId} charts={savedCharts} />
+
       <EmbedModal
+        projectId={currentProjectId}
         isOpen={embedOpen}
         onClose={() => setEmbedOpen(false)}
         sessionId={sessionId}
@@ -318,6 +416,6 @@ export const DashboardView: React.FC = () => {
   );
 };
 
-const KpiSlot: React.FC<{ chart: any; index: number; onModify: () => void; onDelete: () => void }> = ({ chart, index, onModify, onDelete }) => (
-  <ChartCard chart={chart} index={index} actions={<ChartMenu onModify={onModify} onDelete={onDelete} />} />
-);
+const KpiSlot: React.FC<{ chart: any; index: number; editable: boolean; onModify: () => void; onDelete: () => void }> = ({
+  chart, index, editable, onModify, onDelete,
+}) => <ChartCard chart={chart} index={index} actions={editable ? <ChartMenu onModify={onModify} onDelete={onDelete} /> : undefined} />;

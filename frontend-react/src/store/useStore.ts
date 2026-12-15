@@ -15,6 +15,19 @@ const idbStorage: StateStorage = {
   },
 };
 
+export interface Workspace {
+  id: string;
+  name: string;
+  personal: boolean;
+  role: 'owner' | 'editor' | 'viewer';
+  plan: 'free' | 'pro' | 'agency';
+  plan_label: string;
+  limits: Record<string, any>;
+  subscription_status: string | null;
+  current_period_end: string | null;
+  brand: { name: string; accent: string; logo_url: string };
+}
+
 export interface PipelineStep {
   id: string;
   name: string;
@@ -106,8 +119,22 @@ export interface AppState {
   setHasSeenAgentPowerIntro: (seen: boolean) => void;
 
   // --- Project Gallery Additions ---
-  currentView: 'workflow' | 'gallery';
-  setCurrentView: (view: 'workflow' | 'gallery') => void;
+  currentView: 'workflow' | 'gallery' | 'settings';
+  setCurrentView: (view: 'workflow' | 'gallery' | 'settings') => void;
+  settingsTab: string;
+  openSettings: (tab?: string) => void;
+  /** Live data source the current project is connected to (refreshable). */
+  dataSourceId: string | null;
+  setDataSourceId: (id: string | null) => void;
+  /** Industry template the project started from (guides the AI). */
+  templateId: string | null;
+  setTemplateId: (id: string | null) => void;
+  lastRefreshedAt: string | null;
+  /** Active workspace (sent as X-Workspace-Id) and the user's workspaces. */
+  workspaceId: string | null;
+  workspaces: Workspace[];
+  setWorkspaces: (list: Workspace[]) => void;
+  setWorkspaceId: (id: string | null) => void;
   currentProjectId: string | null;
   setCurrentProjectId: (id: string | null) => void;
   currentProjectName: string | null;
@@ -171,6 +198,12 @@ export const useStore = create<AppState>()(
       generatedTcds: [],
 
       currentView: 'workflow',
+      settingsTab: 'workspace',
+      dataSourceId: null,
+      templateId: null,
+      lastRefreshedAt: null,
+      workspaceId: null,
+      workspaces: [],
       currentProjectId: null,
       currentProjectName: null,
       projectsVersion: 0,
@@ -187,6 +220,11 @@ export const useStore = create<AppState>()(
       setResumeUploadCallback: (cb) => set({ resumeUploadCallback: cb }),
       setHasSeenAgentPowerIntro: (seen) => set({ hasSeenAgentPowerIntro: seen }),
       setCurrentView: (view) => set({ currentView: view }),
+      openSettings: (tab) => set((s) => ({ currentView: 'settings', settingsTab: tab || s.settingsTab, mobileNavOpen: false })),
+      setDataSourceId: (id) => set({ dataSourceId: id }),
+      setTemplateId: (id) => set({ templateId: id }),
+      setWorkspaces: (list) => set({ workspaces: list }),
+      setWorkspaceId: (id) => set({ workspaceId: id }),
       setCurrentProjectId: (id) => set({ currentProjectId: id }),
       setCurrentProjectName: (name) => set({ currentProjectName: name }),
       bumpProjects: () => set((s) => ({ projectsVersion: s.projectsVersion + 1 })),
@@ -216,6 +254,9 @@ export const useStore = create<AppState>()(
           generatedTcds: state.generatedTcds,
           appliedCleaningOperations: state.appliedCleaningOperations,
           currentProjectId: state.currentProjectId,
+          dataSourceId: state.dataSourceId,
+          templateId: state.templateId,
+          lastRefreshedAt: state.lastRefreshedAt,
           dataSummary: state.dataSummary,
           dataDictionary: state.dataDictionary,
           language: state.language,
@@ -230,6 +271,10 @@ export const useStore = create<AppState>()(
           currentProjectId: projectId || null, // Set project ID from argument
           currentProjectName: projectName || null,
           currentStep: -1, // Always land on the project home
+          sessionId: null, // the project's data is reloaded from its server-side snapshot
+          dataSourceId: savedState.dataSourceId || null,
+          templateId: savedState.templateId || null,
+          lastRefreshedAt: savedState.lastRefreshedAt || null,
           // Clear data arrays during a load, so it prompts user to 'load data' when necessary
           sampleData: null,
           fullTableData: null,
@@ -373,6 +418,9 @@ export const useStore = create<AppState>()(
           currentView: 'workflow',
           currentProjectId: null,
           currentProjectName: null,
+          dataSourceId: null,
+          templateId: null,
+          lastRefreshedAt: null,
           mobileNavOpen: false,
           isSaveModalOpen: false,
           isAuthModalOpen: false,
@@ -387,7 +435,7 @@ export const useStore = create<AppState>()(
       storage: createJSONStorage(() => idbStorage),
       partialize: (state) => {
         // Exclude ephemeral UI states or Auth objects that Supabase handles independently
-        const { user, session, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, isDictionaryModalOpen, resumeUploadCallback, mobileNavOpen, projectsVersion, ...persistedState } = state;
+        const { user, session, workspaces, errorPopupMessage, autoModelingStatus, isSaveModalOpen, isAuthModalOpen, isDictionaryModalOpen, resumeUploadCallback, mobileNavOpen, projectsVersion, ...persistedState } = state;
         return persistedState;
       },
     }

@@ -185,7 +185,12 @@ class _PBIModel:
         return name
 
 
+# Microsoft's published JSON schemas for the PBIR report format.
+_PBIR_SCHEMA = "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/"
+
+
 def _pbi_visual(model: _PBIModel, spec: Dict[str, Any], df: pd.DataFrame, pos: Dict[str, float], z: int) -> Dict[str, Any]:
+    """One PBIR visual.json (schema: visualContainer)."""
     t = model.table
     ctype = spec["type"]
     vtype = _VISUAL.get(ctype, "clusteredColumnChart")
@@ -215,43 +220,49 @@ def _pbi_visual(model: _PBIModel, spec: Dict[str, Any], df: pd.DataFrame, pos: D
     def qref(name: str) -> str:
         return f"{t}.{name}"
 
+    # Role buckets per visual type (Power BI's own role names).
     if vtype == "card":
-        projections = {"Values": [qref(measures[0])]}
+        projections = {"Values": [measures[0]]}
     elif vtype == "scatterChart":
-        projections = {"Details": [qref(categories[0])], "X": [qref(measures[0])], "Y": [qref(measures[1])]}
+        # "Category" is the scatter chart's Values bucket: one point per row.
+        projections = {"Category": [categories[0]], "X": [measures[0]], "Y": [measures[1]]}
     elif vtype == "tableEx":
-        projections = {"Values": [qref(c) for c in categories + series] + [qref(n) for n in measures]}
+        projections = {"Values": categories + series + measures}
     elif vtype == "pivotTable":
-        projections = {"Rows": [qref(c) for c in series], "Columns": [qref(c) for c in categories], "Values": [qref(n) for n in measures]}
+        projections = {"Rows": series, "Columns": categories, "Values": measures}
     else:
-        projections = {"Category": [qref(c) for c in categories], "Y": [qref(n) for n in measures]}
+        projections = {"Category": categories, "Y": measures}
         if series and vtype not in ("donutChart", "pieChart", "funnel"):
-            projections["Series"] = [qref(s) for s in series]
+            projections["Series"] = series
 
-    select = [
-        {"Column": {"Expression": {"SourceRef": {"Source": "d"}}, "Property": c}, "Name": qref(c)}
-        for c in dict.fromkeys(categories + series)
-    ] + [
-        {"Measure": {"Expression": {"SourceRef": {"Source": "d"}}, "Property": n}, "Name": qref(n)}
-        for n in dict.fromkeys(measures)
-    ]
-    name = uuid.uuid4().hex[:20]
+    measure_names = set(measures)
+
+    def field(n: str) -> Dict[str, Any]:
+        kind = "Measure" if n in measure_names else "Column"
+        return {kind: {"Expression": {"SourceRef": {"Entity": t}}, "Property": n}}
+
+    query_state = {
+        role: {"projections": [
+            {"field": field(n), "queryRef": qref(n), "nativeQueryRef": n, **({"active": True} if role == "Category" else {})}
+            for n in dict.fromkeys(names)
+        ]}
+        for role, names in projections.items() if names
+    }
     title = spec["title"].replace("'", "''")
-    config = {
-        "name": name,
-        "layouts": [{"id": 0, "position": {**pos, "z": z, "tabOrder": z}}],
-        "singleVisual": {
+    return {
+        "$schema": _PBIR_SCHEMA + "visualContainer/2.4.0/schema.json",
+        "name": uuid.uuid4().hex[:20],
+        "position": {"x": pos["x"], "y": pos["y"], "z": z * 1000, "width": pos["width"], "height": pos["height"], "tabOrder": z * 1000},
+        "visual": {
             "visualType": vtype,
-            "projections": {role: [{"queryRef": q} for q in refs] for role, refs in projections.items() if refs},
-            "prototypeQuery": {"Version": 2, "From": [{"Name": "d", "Entity": t, "Type": 0}], "Select": select},
-            "drillFilterOtherVisuals": True,
-            "vcObjects": {"title": [{"properties": {
+            "query": {"queryState": query_state},
+            "visualContainerObjects": {"title": [{"properties": {
                 "show": {"expr": {"Literal": {"Value": "true"}}},
                 "text": {"expr": {"Literal": {"Value": f"'{title}'"}}},
             }}]},
+            "drillFilterOtherVisuals": True,
         },
     }
-    return {"x": pos["x"], "y": pos["y"], "z": z, "width": pos["width"], "height": pos["height"], "config": json.dumps(config)}
 
 
 def export_powerbi(df: pd.DataFrame, charts: List[Dict[str, Any]], title: str) -> bytes:
@@ -355,33 +366,36 @@ def export_powerbi(df: pd.DataFrame, charts: List[Dict[str, Any]], title: str) -
             "annotations": [{"name": "PBI_QueryOrder", "value": json.dumps([table])}],
         },
     }
-    report = {
-        "config": json.dumps({"version": "5.43", "activeSectionIndex": 0}),
-        "layoutOptimization": 0,
-        "sections": [{
-            "name": "ReportSection" + uuid.uuid4().hex[:12],
-            "displayName": title[:100] or "Dashboard",
-            "displayOption": 1,
-            "width": page_w,
-            "height": page_h,
-            "visualContainers": visuals,
-            "config": "{}",
-            "filters": "[]",
-        }],
+    # ---- report: PBIR folder format (definition/), Power BI Desktop's default format ----
+    page_name = "page" + uuid.uuid4().hex[:12]
+    report_files: Dict[str, Any] = {
+        "definition/version.json": {"$schema": _PBIR_SCHEMA + "versionMetadata/1.0.0/schema.json", "version": "2.0.0"},
+        # No base theme is pinned: Power BI applies its default theme.
+        "definition/report.json": {"$schema": _PBIR_SCHEMA + "report/3.3.0/schema.json", "themeCollection": {}},
+        "definition/pages/pages.json": {"$schema": _PBIR_SCHEMA + "pagesMetadata/1.1.0/schema.json",
+                                        "pageOrder": [page_name], "activePageName": page_name},
+        f"definition/pages/{page_name}/page.json": {
+            "$schema": _PBIR_SCHEMA + "page/2.1.0/schema.json",
+            "name": page_name, "displayName": title[:100] or "Dashboard",
+            "displayOption": "FitToWidth", "width": page_w, "height": page_h,
+        },
     }
+    for v in visuals:
+        report_files[f"definition/pages/{page_name}/visuals/{v['name']}/visual.json"] = v
 
     measures_dax = "\n\n".join(f"[{n}] =\n    {e}" for n, e in model.measures.items())
     readme = f"""{title} - Power BI project
 =====================================
 
-Open `{name}.pbip` with Power BI Desktop (June 2023 or later; on older versions enable
-File > Options > Preview features > Power BI Project). Then use File > Save as and pick
+Open `{name}.pbip` with a recent Power BI Desktop. The report uses the PBIR format (Power BI's
+default project format); on older Desktop versions enable File > Options > Preview features >
+"Store reports using enhanced metadata format (PBIR)". Then use File > Save as and pick
 .pbix to get a classic Power BI file you can publish to the Power BI Service.
 
 Contents
 - {name}.pbip ............... project entry point
 - {name}.SemanticModel/ ...... data model (table, types, {len(model.measures)} DAX measures)
-- {name}.Report/ ............. report page with {len(visuals)} visuals laid out like the Agent BI dashboard
+- {name}.Report/ ............. report (PBIR): one page with {len(visuals)} visuals laid out like the Agent BI dashboard
 - data.csv ................... the dataset used by the dashboard
 - measures.dax ............... the measures, for copy/paste into an existing model
 
@@ -400,11 +414,14 @@ Notes
             "artifacts": [{"report": {"path": f"{name}.Report"}}],
             "settings": {"enableAutoRecovery": True},
         }, indent=2))
+        # version 4.0 = the report is stored as a PBIR definition/ folder
         z.writestr(f"{name}.Report/definition.pbir", json.dumps({
-            "version": "1.0",
-            "datasetReference": {"byPath": {"path": f"../{name}.SemanticModel"}, "byConnection": None},
+            "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definitionProperties/2.0.0/schema.json",
+            "version": "4.0",
+            "datasetReference": {"byPath": {"path": f"../{name}.SemanticModel"}},
         }, indent=2))
-        z.writestr(f"{name}.Report/report.json", json.dumps(report, indent=2))
+        for path, doc in report_files.items():
+            z.writestr(f"{name}.Report/{path}", json.dumps(doc, indent=2, ensure_ascii=False))
         z.writestr(f"{name}.SemanticModel/definition.pbism", json.dumps({"version": "1.0", "settings": {}}, indent=2))
         z.writestr(f"{name}.SemanticModel/model.bim", json.dumps(model_bim, indent=2, ensure_ascii=False))
         z.writestr("data.csv", _csv_bytes(typed))

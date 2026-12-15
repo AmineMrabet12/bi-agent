@@ -2,20 +2,24 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, Download, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { errorMessage, exportDashboard } from '../services/api';
+import { exportPptx } from '../services/platform';
 
 interface Props {
   sessionId: string | null;
   tableName?: string;
   title: string;
   charts: any[];
+  insights?: string[];
 }
 
-const OPTIONS: { id: 'powerbi' | 'quicksight'; label: string; hint: string; mark: string }[] = [
+type Target = 'pptx' | 'powerbi' | 'quicksight';
+const OPTIONS: { id: Target; label: string; hint: string; mark: string }[] = [
+  { id: 'pptx', label: 'PowerPoint', hint: 'Slides with native, editable charts and insights', mark: 'PPT' },
   { id: 'powerbi', label: 'Power BI', hint: 'Project (.pbip): open in Desktop, save as .pbix', mark: 'PBI' },
   { id: 'quicksight', label: 'Amazon QuickSight', hint: 'Dataset, analysis & dashboard definitions + deploy script', mark: 'QS' },
 ];
 
-export const ExportMenu: React.FC<Props> = ({ sessionId, tableName, title, charts }) => {
+export const ExportMenu: React.FC<Props> = ({ sessionId, tableName, title, charts, insights = [] }) => {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const ref = useRef<HTMLDivElement>(null);
@@ -34,7 +38,20 @@ export const ExportMenu: React.FC<Props> = ({ sessionId, tableName, title, chart
     };
   }, [open]);
 
-  const run = async (target: 'powerbi' | 'quicksight') => {
+  const run = async (target: Target) => {
+    if (target === 'pptx') {
+      setBusy(target);
+      try {
+        await exportPptx({ session_id: sessionId, table_name: tableName, title, charts, insights });
+        toast.success('PowerPoint downloaded');
+        setOpen(false);
+      } catch (err) {
+        toast.error(await errorMessage(err, 'Export failed'));
+      } finally {
+        setBusy(null);
+      }
+      return;
+    }
     if (!sessionId) {
       toast.error('Your data session has expired. Please re-upload the data.');
       return;

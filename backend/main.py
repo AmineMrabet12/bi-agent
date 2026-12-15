@@ -19,10 +19,18 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
 import account
+import workspaces
+import automation
+import billing
+import datasources
+import metrics_api
+import oauth
+import embed_filters
+import sharing
 import storage
 from config import settings
-from security import Principal, SecurityHeadersMiddleware, ensure_ai_quota, get_principal
-from services import chart_engine, exporters
+from security import Principal, SecurityHeadersMiddleware, _rate_limit, ensure_ai_quota, get_principal
+from services import chart_engine, exporters, templates
 from services.bi_agent import BIAgent
 from services.data_processor import DataProcessor, convert_numpy_types, records
 from storage import JOINED_TABLE, MAIN_TABLE, Session, sessions
@@ -43,12 +51,19 @@ app.add_middleware(
     allow_origins=settings.allowed_origins,
     allow_credentials=False,
     allow_methods=["GET", "POST", "PUT", "DELETE"],
-    allow_headers=["Authorization", "Content-Type", "X-Client-Id"],
+    allow_headers=["Authorization", "Content-Type", "X-Client-Id", "X-Workspace-Id"],
     expose_headers=["Content-Disposition"],
 )
 
 # Accounts, projects and saved cleaning rules (mounted before the SPA catch-all route).
 app.include_router(account.router)
+app.include_router(workspaces.router)
+app.include_router(datasources.router)
+app.include_router(sharing.router)
+app.include_router(billing.router)
+app.include_router(metrics_api.router)
+app.include_router(automation.router)
+app.include_router(oauth.router)
 
 processor = DataProcessor()
 Lang = Literal["en", "fr"]
@@ -78,6 +93,16 @@ def _startup() -> None:
         log.info("Purged %d expired sessions", removed)
     if not settings.anthropic_api_key:
         log.warning("ANTHROPIC_API_KEY is not set: AI features will return 503.")
+    from services import scheduler
+
+    scheduler.start()
+
+
+@app.on_event("shutdown")
+def _shutdown() -> None:
+    from services import scheduler
+
+    scheduler.stop()
 
 
 # ---------------------------------------------------------------------------
@@ -109,6 +134,7 @@ class DictReq(SessionReq):
 
 class DashboardReq(DictReq):
     user_request: str = Field("", max_length=4000)
+    template_id: Optional[str] = Field(None, max_length=40)
 
 
 class MoreChartsReq(DictReq):
@@ -122,8 +148,24 @@ class ChartActionReq(DictReq):
     user_request: str = Field("", max_length=4000)
 
 
+class Scenario(Base):
+    column: str = Field(..., max_length=200)
+    change_pct: float = Field(..., ge=-100, le=1000)
+
+
 class ComputeReq(SessionReq):
     charts: List[Dict[str, Any]] = Field(default_factory=list, max_length=60)
+    scenario: Optional[Scenario] = None  # what-if: scale one numeric column
+
+
+class AskTurn(Base):
+    role: Literal["user", "assistant"]
+    text: str = Field(..., max_length=4000)
+
+
+class AskReq(DictReq):
+    question: str = Field(..., min_length=2, max_length=1000)
+    history: List[AskTurn] = Field(default_factory=list, max_length=12)
 
 
 class ReportReq(Base):
@@ -191,6 +233,10 @@ class EmbedReq(Base):
     allowed_origins: List[str] = Field(default_factory=list, max_length=20)
     theme: Literal["light", "dark"] = "light"
     show_insights: bool = True
+    # Link to a saved project: the embed then updates on every data refresh.
+    project_id: Optional[str] = None
+    # Per-viewer filtering (Agency plan): columns the host site may filter on, with a signed token.
+    filter_columns: List[str] = Field(default_factory=list, max_length=10)
 
 
 # ---------------------------------------------------------------------------
@@ -249,21 +295,30 @@ def public_config():
 
 
 @app.get("/api/embeds/{embed_id}/public")
-def embed_public(embed_id: str):
+def embed_public(embed_id: str, request: Request, t: Optional[str] = None):
+    """Public dashboard data. Embeds with per-viewer filtering need a token signed by the host site."""
     if not re.fullmatch(r"emb_[A-Za-z0-9_-]{10,64}", embed_id):
         raise HTTPException(status_code=404, detail="Dashboard not found")
+    _rate_limit(f"embed:{request.client.host if request.client else '-'}")
     e = storage.get_embed(embed_id, count_view=True)
     if not e:
         raise HTTPException(status_code=404, detail="Dashboard not found")
     payload = e["payload"]
+    charts = payload.get("charts", [])
+    filtered = False
+    if e.get("filter_columns"):
+        charts = embed_filters.filtered_charts(e, t)
+        filtered = True
     return {
         "id": e["id"],
         "title": e["title"],
         "theme": e["theme"],
-        "charts": payload.get("charts", []),
-        "insights": payload.get("insights", []) if payload.get("show_insights", True) else [],
+        "charts": charts,
+        # Insights describe the whole dataset, so they are hidden from filtered viewers.
+        "insights": payload.get("insights", []) if payload.get("show_insights", True) and not filtered else [],
         "updated_at": e["updated_at"],
-        "brand": {"name": settings.brand_name, "accent": settings.brand_accent},
+        "refreshed_at": payload.get("refreshed_at"),
+        "brand": embed_filters.brand_for_embed(e),
     }
 
 
@@ -424,7 +479,9 @@ def generate_dashboard(req: DashboardReq, p: Principal = Depends(get_principal))
     s = _session(req.session_id, p)
     df = _require_rows(s.frame(req.table_name))
     agent = _agent(p)
-    specs = agent.design_dashboard(df, req.data_dictionary, req.user_request, req.language)
+    specs = agent.design_dashboard(df, req.data_dictionary, req.user_request, req.language,
+                                   metrics=metrics_api.for_principal(p),
+                                   template_guidance=templates.guidance(req.template_id))
     charts, errors = chart_engine.compute_charts(df, specs)
     # one repair round for charts that failed to compute
     if errors and len(charts) < len(specs):
@@ -497,8 +554,54 @@ def compute_charts(req: ComputeReq, p: Principal = Depends(get_principal)):
     """Recompute chart data from specs (fresh data, manual edits). No AI involved."""
     s = _session(req.session_id, p)
     df = _require_rows(s.frame(req.table_name))
+    if req.scenario:
+        try:
+            df = chart_engine.apply_scenario(df, req.scenario.model_dump())
+        except (chart_engine.ChartError, KeyError) as e:
+            raise HTTPException(status_code=400, detail=str(e))
     charts, errors = chart_engine.compute_charts(df, req.charts)
-    return {"charts": charts, "warnings": errors}
+    return {"charts": charts, "warnings": errors, "scenario": req.scenario.model_dump() if req.scenario else None}
+
+
+@app.post("/api/ask")
+def ask_data(req: AskReq, p: Principal = Depends(get_principal)):
+    """Ask your data: the AI designs one chart, the server computes it, the AI explains the real numbers."""
+    s = _session(req.session_id, p)
+    df = _require_rows(s.frame(req.table_name))
+    agent = _agent(p)
+    plan = agent.plan_answer(df, req.question, [t.model_dump() for t in req.history], req.data_dictionary,
+                             req.language, metrics=metrics_api.for_principal(p))
+    if not plan.get("answerable"):
+        return {"answer": plan.get("reason") or "This dataset can't answer that question.", "chart": None,
+                "follow_ups": []}
+    try:
+        chart = chart_engine.compute_chart(df, plan["chart"])
+    except (chart_engine.ChartError, KeyError, ValueError) as e:
+        spec = agent.redesign_chart(df, plan["chart"], "fix", user_request=req.question,
+                                    data_dictionary=req.data_dictionary, language=req.language, error=str(e))
+        try:
+            chart = chart_engine.compute_chart(df, spec)
+        except (chart_engine.ChartError, KeyError, ValueError):
+            return {"answer": "I couldn't compute an answer to that question. Try rephrasing it.", "chart": None,
+                    "follow_ups": []}
+    chart = convert_numpy_types(chart)
+    explained = agent.explain_answer(req.question, chart, req.language)
+    return {"answer": explained.get("answer", ""), "chart": chart, "follow_ups": explained.get("follow_ups", [])[:3]}
+
+
+@app.get("/api/templates")
+def list_templates():
+    return {"templates": templates.catalog()}
+
+
+@app.post("/api/templates/{template_id}/sample")
+def template_sample(template_id: str, p: Principal = Depends(get_principal)):
+    if template_id not in templates.BY_ID:
+        raise HTTPException(status_code=404, detail="Template not found")
+    df = templates.sample(template_id)
+    s = sessions.create(p.owner, {MAIN_TABLE: df}, multi=False)
+    return {"session_id": s.id, "template_id": template_id,
+            "file_name": f"Sample - {templates.BY_ID[template_id]['name']}.csv", **_table_payload(df)}
 
 
 @app.post("/api/generate-report")
@@ -523,6 +626,37 @@ def export_powerbi(req: ExportReq, p: Principal = Depends(get_principal)):
     df = _require_rows(s.frame(req.table_name))
     data = exporters.export_powerbi(df, req.charts, req.title)
     return _zip_response(data, f"{exporters._slug(req.title)}-powerbi.zip")
+
+
+class PptxReq(Base):
+    session_id: Optional[str] = None
+    table_name: Optional[str] = None
+    title: str = Field("Dashboard", max_length=120)
+    charts: List[Dict[str, Any]] = Field(..., max_length=60)
+    insights: List[str] = Field(default_factory=list, max_length=20)
+
+
+@app.post("/api/export/pptx")
+def export_pptx(req: PptxReq, p: Principal = Depends(get_principal)):
+    """PowerPoint deck with native, editable charts (numbers recomputed from the session when available)."""
+    from services import pptx_export
+    from sharing import brand_of
+
+    charts = req.charts
+    if req.session_id:
+        try:
+            charts, _ = chart_engine.compute_charts(_session(req.session_id, p).frame(req.table_name), req.charts)
+        except HTTPException:
+            pass
+    ws = None
+    if p.is_authenticated:
+        from context import membership
+
+        ws = membership(p.user_id, p.workspace_hint) or membership(p.user_id, None)
+    data = pptx_export.build_pptx(req.title, charts, req.insights, brand_of(ws or {}))
+    name = f"{exporters._slug(req.title)}.pptx"
+    return Response(content=data, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/export/quicksight")
@@ -566,14 +700,24 @@ def publish_embed(req: EmbedReq, p: Principal = Depends(get_principal)):
     payload = {"charts": charts, "insights": req.insights, "show_insights": req.show_insights}
     if len(json.dumps(payload, default=str)) > 3_000_000:
         raise HTTPException(status_code=413, detail="This dashboard is too large to publish.")
+    link = embed_filters.check_link(p, req.project_id, req.filter_columns, req.table_name)
     embed_id = req.embed_id or storage.new_embed_id()
     storage.upsert_embed(embed_id, p.owner, req.title, convert_numpy_types(payload), origins, req.theme)
-    return {**_embed_response(embed_id), "allowed_origins": origins}
+    secret = embed_filters.save_link(embed_id, link)
+    out = {**_embed_response(embed_id), "allowed_origins": origins, "filter_columns": link.get("filter_columns") or []}
+    if secret:
+        out["filter_secret"] = secret  # shown once
+    return out
 
 
 @app.get("/api/embeds")
 def list_embeds(p: Principal = Depends(get_principal)):
     return {"embeds": [{**e, **_embed_response(e["id"])} for e in storage.list_embeds(p.owner)]}
+
+
+@app.post("/api/embeds/{embed_id}/filter-secret")
+def rotate_filter_secret(embed_id: str, p: Principal = Depends(get_principal)):
+    return {"filter_secret": embed_filters.rotate_secret(embed_id, p.owner)}
 
 
 @app.delete("/api/embeds/{embed_id}")
@@ -585,7 +729,13 @@ def revoke_embed(embed_id: str, p: Principal = Depends(get_principal)):
 
 @app.get("/api/usage")
 def usage(p: Principal = Depends(get_principal)):
-    limit = settings.ai_daily_limit_user if p.is_authenticated else settings.ai_daily_limit_anonymous
+    limit = settings.ai_daily_limit_anonymous
+    if p.is_authenticated:
+        import plans
+        from context import membership
+
+        ws = membership(p.user_id, p.workspace_hint) or membership(p.user_id, None)
+        limit = plans.limits((ws or {}).get("plan"))["ai_daily"]
     return {"today": storage.ai_calls_today(p.owner), "daily_limit": limit, "history": storage.usage_summary(p.owner)}
 
 

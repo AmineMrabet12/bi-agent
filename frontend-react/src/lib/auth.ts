@@ -41,9 +41,17 @@ export function loadStoredSession(): AuthSession | null {
 export function setAuthSession(session: AuthSession | null) {
   if (session) localStorage.setItem(KEY, JSON.stringify(session));
   else localStorage.removeItem(KEY);
-  const { setSession, setUser } = useStore.getState();
+  const { setSession, setUser, setWorkspaces } = useStore.getState();
   setSession(session);
   setUser(session?.user ?? null);
+  if (session) {
+    // Load the user's workspaces, then run anything a link asked for (invite, project).
+    Promise.all([import('./workspace'), import('./urlActions')]).then(([w, u]) =>
+      w.loadWorkspaces().then(() => u.runPendingActions()).catch(() => {}),
+    );
+  } else {
+    setWorkspaces([]);
+  }
 }
 
 /** Sign out locally: drop the token and clear the workspace. */

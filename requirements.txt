@@ -16,5 +16,9 @@ pymysql>=1.1.1
 psycopg2-binary>=2.9.10
 pyodbc>=5.1
 
+# Exports, encryption
+python-pptx>=1.0.2
+cryptography>=42
+
 # AI
 anthropic>=0.75

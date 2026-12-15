@@ -11,13 +11,18 @@ export const EmbedView: React.FC<{ embedId: string }> = ({ embedId }) => {
   const rootRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    getPublicEmbed(embedId)
+    // Filtered embeds receive a signed viewer token from the host page: /embed/<id>?t=<jwt>
+    const viewerToken = new URLSearchParams(window.location.search).get('t');
+    getPublicEmbed(embedId, viewerToken)
       .then((d) => {
         setData(d);
         document.title = d.title || 'Dashboard';
         if (d.brand?.accent) applyAccent(d.brand.accent);
       })
-      .catch(() => setError('This dashboard is unavailable.'));
+      .catch((err) => {
+        const status = err?.response?.status;
+        setError(status === 401 || status === 403 ? 'This view link has expired or is not valid. Reload the page.' : 'This dashboard is unavailable.');
+      });
   }, [embedId]);
 
   // Report our height to the host page so embed.js can size the iframe.
@@ -47,7 +52,10 @@ export const EmbedView: React.FC<{ embedId: string }> = ({ embedId }) => {
           </div>
         ) : (
           <div className="space-y-4">
-            <h1 className="text-lg font-semibold tracking-tight text-ink">{data.title}</h1>
+            <div className="flex items-center gap-3">
+              {data.brand?.logo_url && <img src={data.brand.logo_url} alt="" className="h-7 w-auto" referrerPolicy="no-referrer" />}
+              <h1 className="text-lg font-semibold tracking-tight text-ink">{data.title}</h1>
+            </div>
             {kpis.length > 0 && (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 {kpis.map((c, i) => <ChartCard key={c.id || i} chart={c} index={i} />)}
@@ -73,7 +81,8 @@ export const EmbedView: React.FC<{ embedId: string }> = ({ embedId }) => {
               </section>
             )}
             <div className="pt-1 text-right text-[11px] text-ink-faint">
-              Powered by {data.brand?.name || 'Agent BI'}
+              {data.refreshed_at && <>Updated {new Date(data.refreshed_at).toLocaleString()} · </>}
+              {data.brand?.white_label ? data.brand.name : <>Powered by {data.brand?.name || 'Agent BI'}</>}
             </div>
           </div>
         )}

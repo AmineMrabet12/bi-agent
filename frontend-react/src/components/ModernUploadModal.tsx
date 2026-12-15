@@ -1,4 +1,6 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
+import { LayoutTemplate, Plug } from 'lucide-react';
+import { LiveSourcePicker, TemplatePicker } from './ImportSources';
 import { Upload, Database, FileText, Loader2, CheckCircle2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Modal } from './Modal';
@@ -11,9 +13,20 @@ export const ModernUploadModal: React.FC = () => {
     const isOpen = currentStep === 0;
 
     const [showOverwriteConfirm, setShowOverwriteConfirm] = useState(false);
-    const [pendingAction, setPendingAction] = useState<'file' | 'sql' | null>(null);
+    const [pendingAction, setPendingAction] = useState<'file' | 'sql' | 'other' | null>(null);
+    // Live sources and templates pass their import here so the same 'replace current work?' check applies.
+    const pendingOther = useRef<(() => Promise<void>) | null>(null);
+    const runImport = (action: () => Promise<void>) => {
+        if (sessionId) {
+            pendingOther.current = action;
+            setPendingAction('other');
+            setShowOverwriteConfirm(true);
+            return;
+        }
+        action();
+    };
 
-    const [uploadType, setUploadType] = useState<'file' | 'sql'>('file');
+    const [uploadType, setUploadType] = useState<'file' | 'sql' | 'live' | 'template'>('file');
     const [file, setFile] = useState<File | null>(null);
     const [loading, setLoading] = useState(false);
     const [dragActive, setDragActive] = useState(false);
@@ -251,13 +264,33 @@ export const ModernUploadModal: React.FC = () => {
                                 <motion.div layoutId="activeTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />
                             )}
                         </button>
+                        <button
+                            onClick={() => setUploadType('live')}
+                            className={`pb-4 px-2 text-sm font-medium transition-colors relative ${uploadType === 'live' ? 'text-blue-600' : 'text-slate-500 hover:text-slate-700'}`}
+                        >
+                            <span className="flex items-center gap-2"><Plug className="w-4 h-4" /> Connected sources</span>
+                            {uploadType === 'live' && (
+                                <motion.div layoutId="activeTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />
+                            )}
+                        </button>
+                        <button
+                            onClick={() => setUploadType('template')}
+                            className={`pb-4 px-2 text-sm font-medium transition-colors relative ${uploadType === 'template' ? 'text-blue-600' : 'text-slate-500 hover:text-slate-700'}`}
+                        >
+                            <span className="flex items-center gap-2"><LayoutTemplate className="w-4 h-4" /> Templates</span>
+                            {uploadType === 'template' && (
+                                <motion.div layoutId="activeTab" className="absolute bottom-0 left-0 right-0 h-0.5 bg-blue-600" />
+                            )}
+                        </button>
                     </div>
                 </div>
 
                 {/* Content Area */}
                 <div className="flex-1 overflow-y-auto p-8 relative">
+                    {uploadType === 'live' && <LiveSourcePicker run={runImport} />}
+                    {uploadType === 'template' && <TemplatePicker run={runImport} />}
                     <AnimatePresence mode="wait">
-                        {uploadType === 'file' ? (
+                        {uploadType === 'live' || uploadType === 'template' ? null : uploadType === 'file' ? (
                             <motion.div
                                 key="file"
                                 initial={{ opacity: 0, x: -20 }}
@@ -432,6 +465,7 @@ export const ModernUploadModal: React.FC = () => {
                                                 // When the project successfully saves, forcibly pass the pending upload
                                                 if (pendingAction === 'file') handleFileUpload(true);
                                                 if (pendingAction === 'sql') handleSqlUpload(true);
+                                                if (pendingAction === 'other') { reset(); pendingOther.current?.(); }
                                                 setPendingAction(null);
                                             });
 
@@ -454,6 +488,7 @@ export const ModernUploadModal: React.FC = () => {
                                             setTimeout(() => {
                                                 if (pendingAction === 'file') handleFileUpload(true);
                                                 if (pendingAction === 'sql') handleSqlUpload(true);
+                                                if (pendingAction === 'other') pendingOther.current?.();
                                                 setPendingAction(null);
                                             }, 50);
                                         }}

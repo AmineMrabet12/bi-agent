@@ -77,11 +77,12 @@ CHART_SPEC_SCHEMA: Dict[str, Any] = {
         "palette": {"type": "string", "enum": PALETTES},
         "highlight": {"type": "string", "enum": HIGHLIGHTS},
         "span": {"type": "integer"},
+        "forecast": {"type": "integer"},
     },
     "required": [
         "id", "title", "description", "insight", "type", "source", "x", "series_by",
         "metrics", "time_grain", "filters", "sort", "limit", "bins", "value_format",
-        "currency", "palette", "highlight", "span",
+        "currency", "palette", "highlight", "span", "forecast",
     ],
     "additionalProperties": False,
 }
@@ -114,6 +115,8 @@ SPEC_GUIDE = """CHART SPEC REFERENCE (you design charts; the server computes the
 - value_format: number | compact | currency | percent. currency: ISO code like "EUR" or "".
 - palette: brand | ocean | sunset | forest | mono | vivid. highlight: none | max | min | last.
 - span: 1 (half width) or 2 (full width). KPIs are always 1.
+- forecast: number of future periods to project on a time-series line/area/bar (0 = none, max 24). Use it only
+    when the user asks for a forecast or projection and the history has at least 8 periods.
 - insight: one sentence, the business takeaway a viewer should get from the chart.
 Use ONLY column names that exist exactly as listed. Never invent columns."""
 
@@ -392,6 +395,10 @@ def normalize_spec(spec: Dict[str, Any], index: int = 0) -> Dict[str, Any]:
     if s.get("highlight") not in HIGHLIGHTS:
         s["highlight"] = "none"
     s["span"] = 1 if s["type"] == "kpi" else (2 if int(s.get("span") or 1) >= 2 else 1)
+    try:
+        s["forecast"] = max(0, min(int(s.get("forecast") or 0), 24))
+    except (TypeError, ValueError):
+        s["forecast"] = 0
     return s
 
 
@@ -418,6 +425,8 @@ def compute_chart(df: pd.DataFrame, spec: Dict[str, Any]) -> Dict[str, Any]:
         data = _table(base, spec, metrics)
     else:
         data = _categorical(base, spec, metrics)
+        if spec["forecast"] and data.get("temporal") and ctype in ("line", "area", "bar"):
+            data["forecast"] = forecast_series(data, spec["time_grain"], spec["forecast"])
     return {**spec, "data": data}
 
 
@@ -497,6 +506,90 @@ def _categorical(base: pd.DataFrame, spec: Dict[str, Any], metrics) -> Dict[str,
     labels = [str(l) for l in table.index]
     return {"labels": labels, "series": series, "temporal": temporal,
             "partial_last": _partial_last(base, x_col, spec, labels, temporal)}
+
+
+# ---------------------------------------------------------------------------
+# Forecasting: Holt's linear exponential smoothing with a widening interval
+# ---------------------------------------------------------------------------
+def _holt(values: np.ndarray, alpha: float, beta: float) -> Tuple[float, float, float]:
+    level, trend = values[0], values[1] - values[0]
+    sse = 0.0
+    for v in values[1:]:
+        pred = level + trend
+        sse += (v - pred) ** 2
+        new_level = alpha * v + (1 - alpha) * pred
+        trend = beta * (new_level - level) + (1 - beta) * trend
+        level = new_level
+    return level, trend, sse
+
+
+def _next_labels(last: str, grain: str, periods: int) -> List[str]:
+    freq = _PERIOD_FREQ.get(grain, "D")
+    try:
+        start = pd.Period(last, freq=freq) if grain != "week" else pd.Period(pd.Timestamp(last), freq="W")
+    except (ValueError, TypeError):
+        return [f"+{i}" for i in range(1, periods + 1)]
+    out = []
+    for i in range(1, periods + 1):
+        p = start + i
+        if grain == "week":
+            out.append(p.start_time.strftime("%Y-%m-%d"))
+        elif grain == "month":
+            out.append(p.strftime("%Y-%m"))
+        elif grain == "quarter":
+            out.append(str(p))
+        elif grain == "year":
+            out.append(p.strftime("%Y"))
+        else:
+            out.append(p.strftime("%Y-%m-%d"))
+    return out
+
+
+def forecast_series(data: Dict[str, Any], grain: str, periods: int) -> Optional[Dict[str, Any]]:
+    """Project each series `periods` steps ahead. The partial last period is left out of the fit."""
+    labels = list(data.get("labels") or [])
+    usable = len(labels) - (1 if data.get("partial_last") else 0)
+    if usable < 6:
+        return None
+    out_series = []
+    for s in data.get("series", []):
+        y = np.array([float(v or 0) for v in s["values"][:usable]], dtype=float)
+        best = None
+        for a in (0.2, 0.4, 0.6, 0.8):
+            for b in (0.05, 0.15, 0.3):
+                level, trend, sse = _holt(y, a, b)
+                if best is None or sse < best[2]:
+                    best = (level, trend, sse)
+        level, trend, sse = best  # type: ignore[misc]
+        sigma = float(np.sqrt(sse / max(len(y) - 2, 1)))
+        values, lower, upper = [], [], []
+        for h in range(1, periods + 1):
+            v = float(level + h * trend)
+            width = float(1.96 * sigma * np.sqrt(h))
+            if (y >= 0).all():
+                v = max(v, 0.0)
+            values.append(round(v, 4))
+            lower.append(round(max(v - width, 0.0) if (y >= 0).all() else v - width, 4))
+            upper.append(round(v + width, 4))
+        out_series.append({"name": s["name"], "values": values, "lower": lower, "upper": upper})
+    return {"labels": _next_labels(labels[usable - 1], grain, periods), "series": out_series,
+            "from_index": usable - 1, "method": "holt", "interval": 0.95}
+
+
+def apply_scenario(df: pd.DataFrame, scenario: Optional[Dict[str, Any]]) -> pd.DataFrame:
+    """What-if: scale one numeric column by a percentage (e.g. price +10%)."""
+    if not scenario or not scenario.get("column"):
+        return df
+    col = _resolve_column(df, str(scenario["column"]))
+    pct = float(scenario.get("change_pct") or 0)
+    if not -100 <= pct <= 1000:
+        raise ChartError("The change must be between -100% and +1000%")
+    numeric = pd.to_numeric(df[col], errors="coerce")
+    if numeric.notna().sum() == 0:
+        raise ChartError(f"Column '{col}' is not numeric")
+    out = df.copy()
+    out[col] = numeric * (1 + pct / 100.0)
+    return out
 
 
 def _partial_last(base: pd.DataFrame, x_col: str, spec: Dict[str, Any], labels: List[str], temporal: bool) -> bool:

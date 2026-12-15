@@ -23,6 +23,7 @@ class Principal:
     owner: str  # stable key that owns sessions / embeds / usage
     user_id: Optional[str]
     email: Optional[str]
+    workspace_hint: Optional[str] = None  # X-Workspace-Id header, used for plan limits
 
     @property
     def is_authenticated(self) -> bool:
@@ -39,7 +40,8 @@ def get_principal(request: Request) -> Principal:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         claims = auth_tokens.verify_token(auth[7:].strip())
-        principal = Principal(owner=f"user:{claims['sub']}", user_id=claims["sub"], email=claims.get("email"))
+        principal = Principal(owner=f"user:{claims['sub']}", user_id=claims["sub"], email=claims.get("email"),
+                              workspace_hint=(request.headers.get("x-workspace-id") or "").strip() or None)
     elif settings.auth_required:
         raise HTTPException(status_code=401, detail="Please sign in to continue.")
     else:
@@ -72,9 +74,16 @@ def _rate_limit(key: str) -> None:
 
 
 def ensure_ai_quota(principal: Principal) -> None:
-    limit = settings.ai_daily_limit_user if principal.is_authenticated else settings.ai_daily_limit_anonymous
+    if principal.is_authenticated:
+        from context import membership  # local import: context depends on this module
+        import plans
+
+        ws = membership(principal.user_id, principal.workspace_hint) or membership(principal.user_id, None)
+        limit = plans.limits((ws or {}).get("plan", "free"))["ai_daily"]
+    else:
+        limit = settings.ai_daily_limit_anonymous
     if limit > 0 and storage.ai_calls_today(principal.owner) >= limit:
-        msg = ("Daily AI limit reached for your plan." if principal.is_authenticated
+        msg = ("Daily AI limit reached for your plan. Upgrade for more." if principal.is_authenticated
                else "Daily AI limit reached. Sign in to continue.")
         raise HTTPException(status_code=429, detail=msg)
 

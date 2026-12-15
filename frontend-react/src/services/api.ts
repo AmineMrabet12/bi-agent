@@ -27,8 +27,9 @@ export const getClientId = (): string => {
 api.interceptors.request.use((config) => {
   config.headers = config.headers || {};
   (config.headers as any)['X-Client-Id'] = getClientId();
-  const token = useStore.getState().session?.access_token;
-  if (token) (config.headers as any).Authorization = `Bearer ${token}`;
+  const { session, workspaceId } = useStore.getState();
+  if (session?.access_token) (config.headers as any).Authorization = `Bearer ${session.access_token}`;
+  if (session?.access_token && workspaceId) (config.headers as any)['X-Workspace-Id'] = workspaceId;
   return config;
 });
 
@@ -36,7 +37,7 @@ api.interceptors.request.use((config) => {
 api.interceptors.response.use(undefined, async (err) => {
   const url: string = err?.config?.url || '';
   const hadToken = !!err?.config?.headers?.Authorization;
-  if (err?.response?.status === 401 && hadToken && !url.startsWith('/api/auth/login') && !url.startsWith('/api/auth/signup')) {
+  if (err?.response?.status === 401 && hadToken && !url.startsWith('/api/auth/') && !url.startsWith('/api/account/')) {
     const { setAuthSession } = await import('../lib/auth');
     setAuthSession(null);
     useStore.getState().setIsAuthModalOpen(true);
@@ -212,12 +213,13 @@ export const generateTcd = async (sessionId: string, configs: any[], tableName?:
 };
 
 // Dashboard APIs
-export const generateDashboard = async (sessionId: string, tableName?: string, dataDictionary?: any, userRequest?: string) => {
+export const generateDashboard = async (sessionId: string, tableName?: string, dataDictionary?: any, userRequest?: string, templateId?: string | null) => {
   const response = await api.post('/api/generate-dashboard', {
     session_id: sessionId,
     table_name: tableName,
     data_dictionary: dataDictionary,
     user_request: userRequest || '',
+    template_id: templateId || null,
     language: useStore.getState().language,
   });
   return response.data;
@@ -347,7 +349,9 @@ export const publishEmbed = async (body: {
   allowed_origins: string[];
   theme: 'light' | 'dark';
   show_insights: boolean;
-}): Promise<EmbedInfo> => {
+  project_id?: string | null;
+  filter_columns?: string[];
+}): Promise<EmbedInfo & { filter_secret?: string; filter_columns?: string[] }> => {
   const response = await api.post('/api/embeds', { ...body, charts: body.session_id ? stripData(body.charts) : body.charts });
   return response.data;
 };
@@ -362,8 +366,10 @@ export const revokeEmbed = async (embedId: string) => {
   return response.data;
 };
 
-export const getPublicEmbed = async (embedId: string) => {
-  const response = await api.get(`/api/embeds/${encodeURIComponent(embedId)}/public`);
+export const getPublicEmbed = async (embedId: string, viewerToken?: string | null) => {
+  const response = await api.get(`/api/embeds/${encodeURIComponent(embedId)}/public`, {
+    params: viewerToken ? { t: viewerToken } : undefined,
+  });
   return response.data;
 };
 
@@ -392,11 +398,16 @@ export const listProjects = async () => (await api.get('/api/projects')).data.pr
 
 export const getProject = async (id: string) => (await api.get(`/api/projects/${encodeURIComponent(id)}`)).data;
 
-export const createProject = async (name: string, state: Record<string, any>) =>
-  (await api.post('/api/projects', { name, state })).data as { id: string; name: string };
+export const createProject = async (
+  name: string,
+  state: Record<string, any>,
+  extra: { session_id?: string | null; data_source_id?: string | null } = {},
+) => (await api.post('/api/projects', { name, state, ...extra })).data as { id: string; name: string; has_snapshot: boolean };
 
-export const updateProject = async (id: string, patch: { name?: string; state?: Record<string, any> }) =>
-  (await api.put(`/api/projects/${encodeURIComponent(id)}`, patch)).data;
+export const updateProject = async (
+  id: string,
+  patch: { name?: string; state?: Record<string, any>; session_id?: string | null; data_source_id?: string | null; label?: string },
+) => (await api.put(`/api/projects/${encodeURIComponent(id)}`, patch)).data;
 
 export const deleteProject = async (id: string) => (await api.delete(`/api/projects/${encodeURIComponent(id)}`)).data;
 
